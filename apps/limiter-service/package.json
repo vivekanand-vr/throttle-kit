@@ -1,0 +1,11 @@
+{
+  "name": "@throttlekit/limiter-service",
+  "private": true,
+  "description": "Thin wrapper so Turborepo can run this Maven module's goals",
+  "scripts": {
+    "build": "node ../../scripts/mvn.mjs -pl apps/limiter-service -am -DskipTests package",
+    "test": "node ../../scripts/mvn.mjs -pl apps/limiter-service -am verify",
+    "dev": "node ../../scripts/mvn.mjs -pl apps/limiter-service spring-boot:run",
+    "dev:containers": "node ../../scripts/mvn.mjs -pl apps/limiter-service spring-boot:test-run"
+  }
+}

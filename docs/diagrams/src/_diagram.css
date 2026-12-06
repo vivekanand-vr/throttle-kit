@@ -1,0 +1,21 @@
+/* Shared look for the hand-drawn (HTML/SVG) diagrams. Matches mermaid.config.json. */
+:root {
+  --ink: #0f172a; --muted: #475569; --line: #475569; --grid: #e2e8f0;
+  --lav: #e0e7ff; --blue: #dbeafe; --blue-strong: #2563eb;
+  --green: #dcfce7; --green-strong: #16a34a;
+  --red: #fee2e2; --red-strong: #dc2626;
+  --yellow: #fef3c7; --orange: #fff7ed; --orange-strong: #c2410c;
+  --panel: #f8fafc;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #fff; color: var(--ink);
+  font-family: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; }
+.page { padding: 28px 36px; }
+h1 { font-weight: 400; font-size: 30px; text-align: center; margin: 4px 0 18px; }
+svg text { font-family: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; fill: var(--ink); }
+.callout { border-radius: 14px; padding: 14px 20px; font-size: 18px; line-height: 1.5; border: 1.5px solid; }
+.callout.note { background: var(--orange); border-color: var(--orange-strong); }
+.callout.good { background: #f0fdf4; border-color: var(--green-strong); }
+.callout.bad { background: var(--red); border-color: var(--red-strong); }
+.row { display: flex; gap: 20px; justify-content: center; }
+code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.95em; }

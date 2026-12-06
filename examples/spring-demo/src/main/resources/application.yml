@@ -1,0 +1,8 @@
+server:
+  port: 8082
+
+throttlekit:
+  base-url: ${THROTTLEKIT_URL:http://localhost:8080}
+  api-key: ${THROTTLEKIT_KEY:tk_dev_check_change_me}
+  on-error: fail-open
+  timeout: 50ms

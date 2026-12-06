@@ -1,0 +1,22 @@
+---
+title: "Build roadmap — ~5 weeks at 6–8 h/week (example start: Mon 7 Dec)"
+---
+gantt
+    dateFormat YYYY-MM-DD
+    axisFormat %d %b
+    tickInterval 1week
+    weekday monday
+
+    section Foundations
+    P0 Monorepo skeleton             :done, p0, 2026-12-07, 2d
+    P1 Naive limiter (prove the race) :p1, 2026-12-09, 2d
+    section Core
+    P2 Atomic algorithms in Lua      :crit, p2, 2026-12-11, 8d
+    P3 Decision API + rules          :p3, 2026-12-16, 6d
+    P4 Failure policy + resilience   :p4, 2026-12-21, 5d
+    section SDKs
+    P5 Node SDK                      :p5, 2026-12-24, 5d
+    P6 Spring Boot starter           :p6, 2026-12-28, 4d
+    section Product
+    P7 Metrics pipeline + dashboard  :p7, 2026-12-31, 8d
+    P8 Performance + hardening       :p8, 2027-01-04, 8d

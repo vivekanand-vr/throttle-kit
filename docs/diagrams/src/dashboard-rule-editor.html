@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="size" content="1240x680">
+<link rel="stylesheet" href="_mockup.css">
+<style>
+ .field { display:grid; grid-template-columns:150px 1fr; align-items:center; gap:14px; margin-bottom:14px; font-size:14px; }
+ .field label { color: rgba(255,255,255,.6); }
+ .input { background:#0b0f14; border:1px solid rgba(255,255,255,.15); border-radius:8px; padding:8px 12px; font-size:14px; }
+ .seg { display:inline-flex; border:1px solid rgba(255,255,255,.15); border-radius:8px; overflow:hidden; }
+ .seg span { padding:7px 14px; font-size:13px; color:rgba(255,255,255,.65); border-right:1px solid rgba(255,255,255,.1); }
+ .seg span:last-child { border-right:0; }
+ .seg .on { background:#1d4ed8; color:#fff; }
+</style></head><body>
+<div class="frame">
+  <div class="chrome"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="url">localhost:3000/rules/new</span></div>
+  <nav><b>ThrottleKit</b><a>Live</a><a class="on">Rules</a><a>Keys</a><a>Settings</a></nav>
+  <main style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
+    <div class="card">
+      <h3>Create rule</h3>
+      <div class="field"><label>Name</label><div class="input mono">payments-strict</div></div>
+      <div class="field"><label>Algorithm</label><div class="input">Sliding window counter ▾</div></div>
+      <div class="field"><label>Limit</label><div><span class="input" style="display:inline-block;width:70px">20</span> <span class="muted">requests per</span> <span class="input" style="display:inline-block;width:70px">60</span> <span class="muted">seconds</span></div></div>
+      <div class="field"><label>Burst</label><div><span class="input" style="display:inline-block;width:70px;opacity:.5">—</span> <span class="muted" style="font-size:12px">token / leaky bucket only</span></div></div>
+      <div class="field"><label>On Redis failure</label><div class="seg"><span class="on">Fail-closed</span><span>Fail-open</span></div></div>
+      <div class="field" style="align-items:start"><label style="padding-top:8px">Overrides</label>
+        <div>
+          <div class="input mono" style="margin-bottom:8px">tier:enterprise → 500 / 60 s <span class="muted" style="float:right">✕</span></div>
+          <span class="btn">+ Add override</span>
+        </div>
+      </div>
+      <div style="margin-top:22px;display:flex;justify-content:flex-end;gap:10px"><span class="btn">Cancel</span><span class="btn primary">Save rule</span></div>
+    </div>
+    <div class="card">
+      <h3>Simulator <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· runs the real Lua script with synthetic time</span></h3>
+      <div style="display:flex;gap:10px;align-items:center;font-size:14px;margin-bottom:16px;flex-wrap:wrap">
+        <span class="muted">Send</span><span class="input" style="width:60px">30</span><span class="muted">requests over</span><span class="input" style="width:60px">10</span><span class="muted">s</span><span class="input">Uniform ▾</span><span class="btn primary">Run</span>
+      </div>
+      <svg width="530" height="262" viewBox="0 0 530 262">
+        <g stroke="rgba(255,255,255,.07)"><line x1="30" y1="20" x2="520" y2="20"/><line x1="30" y1="120" x2="520" y2="120"/><line x1="30" y1="220" x2="520" y2="220"/></g>
+        <g id="bars"></g>
+        <line x1="30" y1="220" x2="520" y2="220" stroke="rgba(255,255,255,.3)"/>
+        <g font-size="11" fill="rgba(255,255,255,.45)"><text x="30" y="236">0 s</text><text x="265" y="236">5 s</text><text x="500" y="236">10 s</text><text x="0" y="24">20</text><text x="6" y="224">0</text></g>
+        <line x1="355" y1="14" x2="355" y2="220" stroke="#fbbf24" stroke-dasharray="4 4"/>
+        <text x="361" y="30" font-size="12" fill="#fbbf24">first block: request #21</text>
+        <g font-size="12"><rect x="34" y="246" width="10" height="10" fill="rgba(74,222,128,.75)"/><text x="50" y="255" fill="rgba(255,255,255,.6)">allowed (height = remaining)</text><rect x="250" y="246" width="10" height="10" fill="rgba(248,113,113,.8)"/><text x="266" y="255" fill="rgba(255,255,255,.6)">blocked</text></g>
+      </svg>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px">
+        <div class="card" style="padding:12px"><div class="muted" style="font-size:12px">ALLOWED</div><div style="font-size:24px;font-weight:600;color:#4ade80">20</div></div>
+        <div class="card" style="padding:12px"><div class="muted" style="font-size:12px">BLOCKED</div><div style="font-size:24px;font-weight:600;color:#f87171">10</div></div>
+        <div class="card" style="padding:12px"><div class="muted" style="font-size:12px">FIRST BLOCK AT</div><div style="font-size:24px;font-weight:600">#21</div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+  // 30 uniform requests over 10 s against limit 20: first 20 allowed, then blocked.
+  const g = document.getElementById("bars"); const ns = "http://www.w3.org/2000/svg";
+  for (let i = 0; i < 30; i++) {
+    const allowed = i < 20, remaining = allowed ? 19 - i : 0;
+    const x = 34 + i * 16, h = allowed ? Math.max(4, remaining * 10) : 12;
+    const r = document.createElementNS(ns, "rect");
+    r.setAttribute("x", x); r.setAttribute("width", 11); r.setAttribute("rx", 2);
+    r.setAttribute("y", 220 - h); r.setAttribute("height", h);
+    r.setAttribute("fill", allowed ? "rgba(74,222,128,.75)" : "rgba(248,113,113,.8)");
+    g.appendChild(r);
+  }
+</script>
+</body></html>

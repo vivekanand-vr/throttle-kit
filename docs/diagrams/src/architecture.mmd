@@ -1,0 +1,53 @@
+---
+title: ThrottleKit — system overview
+---
+flowchart TB
+    subgraph CLIENTS["Callers"]
+        direction LR
+        EX("Express app<br/>+ Node SDK")
+        SP("Spring app<br/>+ starter")
+        DASH("Dashboard · Next.js<br/>rules · keys · live traffic")
+    end
+
+    subgraph LIM["Limiter Service · Spring Boot 3 / Java 21"]
+        direction LR
+        CHK("POST /v1/check<br/>decision API")
+        CAF("Caffeine<br/>rule cache")
+        ADM("Admin API<br/>/v1/rules · /v1/keys<br/>simulate")
+    end
+
+    subgraph DATA["State"]
+        direction LR
+        REDIS[("Redis 7<br/>counters · pub/sub<br/>decisions stream")]
+        PG[("PostgreSQL 16<br/>rules · keys · audit")]
+    end
+
+    AGG("Aggregator · Node.js<br/>rolling stats · /stats/* · /stream SSE")
+    OBS("Prometheus → Grafana<br/>scrapes limiter + aggregator")
+
+    EX -- "HTTP check" --> CHK
+    SP -- "HTTP check" --> CHK
+    DASH -- "REST (admin key)" --> ADM
+    CHK -- "EVALSHA · XADD" --> REDIS
+    ADM -- "PUBLISH rules.updated" --> REDIS
+    ADM -- "JDBC" --> PG
+    REDIS -. "invalidate" .-> CAF
+    REDIS -- "XREADGROUP" --> AGG
+    AGG -. "stats + SSE" .-> DASH
+    AGG ~~~ OBS
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class EX,SP entry
+    class DASH warn
+    class CHK,ADM,CAF step
+    class REDIS danger
+    class PG store
+    class AGG step
+    class OBS muted

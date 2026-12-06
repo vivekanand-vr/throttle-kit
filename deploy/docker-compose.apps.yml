@@ -1,0 +1,41 @@
+# Full stack (infra + apps):  pnpm stack:up
+# Use together with docker-compose.yml. Apps reach infra by service name.
+services:
+  limiter:
+    build:
+      context: ..
+      dockerfile: apps/limiter-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/throttlekit
+      DB_USER: throttlekit
+      DB_PASSWORD: throttlekit
+      REDIS_URL: redis://redis:6379
+      TK_BOOTSTRAP_ADMIN_KEY: tk_dev_admin_change_me
+    ports: ["8080:8080", "8081:8081"]
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+
+  aggregator:
+    build:
+      context: ..
+      dockerfile: apps/aggregator/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379
+      AGGREGATOR_PORT: "8090"
+    ports: ["8090:8090"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: apps/dashboard/Dockerfile
+    environment:
+      LIMITER_URL: http://limiter:8080
+      AGGREGATOR_URL: http://aggregator:8090
+      TK_ADMIN_KEY: tk_dev_admin_change_me
+      DASHBOARD_PASSWORD: admin
+      SESSION_SECRET: change-me-to-a-long-random-string
+    ports: ["3000:3000"]
+    depends_on: [limiter, aggregator]

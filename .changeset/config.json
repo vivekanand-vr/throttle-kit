@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "@throttlekit/aggregator",
+    "@throttlekit/dashboard",
+    "@throttlekit/limiter-service",
+    "@throttlekit/spring-boot-starter",
+    "@throttlekit/express-demo",
+    "@throttlekit/spring-demo",
+    "@throttlekit/tsconfig",
+    "@throttlekit/eslint-config"
+  ]
+}

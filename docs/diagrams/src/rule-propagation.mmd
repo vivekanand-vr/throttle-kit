@@ -1,0 +1,16 @@
+sequenceDiagram
+    title Rule change propagation — target: under 1 s to every node
+    participant D as Dashboard
+    participant A as Limiter node A
+    participant P as PostgreSQL
+    participant R as Redis pub/sub
+    participant B as Limiter nodes B, C
+    D->>A: PUT /v1/rules/payments-strict
+    A->>P: UPDATE rule (version 7 → 8)<br/>INSERT rule_audit · COMMIT
+    A->>R: PUBLISH rules.updated {version: 8}
+    A-->>D: 200 OK (version 8)
+    R-->>A: rules.updated
+    R-->>B: rules.updated
+    Note over A,B: each node: if cached.version < 8 → reload the rule
+    B->>P: SELECT rule payments-strict
+    Note over P,B: Missed the message? Pub/sub is fire-and-forget,<br/>so cached rules also expire after 60 s as a backstop.

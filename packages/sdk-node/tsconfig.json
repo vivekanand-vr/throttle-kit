@@ -1,0 +1,10 @@
+{
+  "extends": "@throttlekit/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "paths": {
+      "@throttlekit/contracts": ["../contracts/src/index.ts"]
+    }
+  },
+  "include": ["src", "test", "tsup.config.ts"]
+}

@@ -1,0 +1,16 @@
+sequenceDiagram
+    title Wrong: GET then INCR (two round trips) — both requests read 99
+    participant A as Request A
+    participant R as Redis
+    participant B as Request B
+    A->>R: GET count
+    R-->>A: 99
+    B->>R: GET count
+    R-->>B: 99
+    Note over A: 99 < 100 → allow
+    Note over B: 99 < 100 → allow
+    A->>R: INCR count
+    R-->>A: 100
+    B->>R: INCR count
+    R-->>B: 101
+    Note over A,B: ❌ 101 requests admitted — the limit was 100

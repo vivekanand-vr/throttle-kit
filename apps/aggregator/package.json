@@ -1,0 +1,27 @@
+{
+  "name": "@throttlekit/aggregator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Consumes the decisions stream, keeps rolling stats, serves /stats/* and SSE",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "ioredis": "^6.1.1"
+  },
+  "devDependencies": {
+    "@throttlekit/eslint-config": "workspace:*",
+    "@throttlekit/tsconfig": "workspace:*",
+    "@types/node": "^26.6.11",
+    "eslint": "^9.39.5",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

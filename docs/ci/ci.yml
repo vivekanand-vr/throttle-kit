@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.filter.outputs.java }}
+      node: ${{ steps.filter.outputs.node }}
+      contracts: ${{ steps.filter.outputs.contracts }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            java:
+              - 'pom.xml'
+              - '.mvn/**'
+              - 'apps/limiter-service/**'
+              - 'packages/spring-boot-starter/**'
+              - 'examples/spring-demo/**'
+            node:
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'turbo.json'
+              - 'apps/aggregator/**'
+              - 'apps/dashboard/**'
+              - 'packages/sdk-node/**'
+              - 'packages/contracts/**'
+              - 'packages/tsconfig/**'
+              - 'packages/eslint-config/**'
+              - 'examples/express-demo/**'
+            contracts:
+              - 'packages/contracts/**'
+
+  java:
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Testcontainers uses the runner's Docker daemon.
+      - run: ./mvnw -B verify
+
+  node:
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: >-
+          pnpm turbo run lint typecheck test build
+          --filter=!@throttlekit/limiter-service
+          --filter=!@throttlekit/spring-boot-starter
+          --filter=!@throttlekit/spring-demo
+
+  contracts:
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm contracts:gen
+      - name: Generated types must be committed
+        run: git diff --exit-code packages/contracts/src/generated

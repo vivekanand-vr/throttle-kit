@@ -1,0 +1,9 @@
+{
+  "name": "@throttlekit/spring-boot-starter",
+  "private": true,
+  "description": "Thin wrapper so Turborepo can run this Maven module's goals",
+  "scripts": {
+    "build": "node ../../scripts/mvn.mjs -pl packages/spring-boot-starter -DskipTests install",
+    "test": "node ../../scripts/mvn.mjs -pl packages/spring-boot-starter verify"
+  }
+}

@@ -1,0 +1,30 @@
+---
+title: Control plane vs data plane
+---
+flowchart TB
+    subgraph CP["CONTROL PLANE — low volume, must be durable"]
+        direction LR
+        D("Dashboard") --> A("Admin API") --> P[("PostgreSQL")]
+    end
+    subgraph DP["DATA PLANE — high volume, must be fast"]
+        direction LR
+        S("SDK") --> C("POST /v1/check") --> R[("Redis (Lua)")]
+        K("Caffeine rule cache") --> C
+    end
+    CP -- "PUBLISH rules.updated → refresh cache" --> DP
+    DP ~~~ N["Nothing on the data plane may block on the control plane.<br/>If Postgres is down, checks keep working from cached rules."]
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class D,A step
+    class P store
+    class S entry
+    class C,K step
+    class R danger
+    class N note

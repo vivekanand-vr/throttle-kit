@@ -1,0 +1,350 @@
+openapi: 3.1.0
+info:
+  title: ThrottleKit Limiter API
+  version: 0.1.0
+  description: |
+    Source of truth for the ThrottleKit HTTP API. See docs/PRODUCT.md §11.
+    Change this file first, then regenerate types (`pnpm contracts:gen`) and update the Java DTOs.
+servers:
+  - url: http://localhost:8080
+security:
+  - serviceKey: []
+
+paths:
+  /v1/check:
+    post:
+      operationId: check
+      summary: Make a rate limit decision
+      description: Returns 200 for both allowed and blocked decisions. Requires a CHECK-scope key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckRequest" }
+      responses:
+        "200":
+          description: Decision made
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /v1/rules:
+    get:
+      operationId: listRules
+      summary: List rules
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Rule" }
+    post:
+      operationId: createRule
+      summary: Create a rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RuleInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rule" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /v1/rules/{name}:
+    parameters:
+      - $ref: "#/components/parameters/RuleName"
+    get:
+      operationId: getRule
+      responses:
+        "200":
+          description: Rule
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rule" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateRule
+      description: Replaces the rule, bumps version, writes audit, publishes rules.updated.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: Expected current version; 412 if it changed.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RuleInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rule" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRule
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/rules/{name}/enabled:
+    parameters:
+      - $ref: "#/components/parameters/RuleName"
+    patch:
+      operationId: setRuleEnabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rule" }
+
+  /v1/rules/{name}/simulate:
+    parameters:
+      - $ref: "#/components/parameters/RuleName"
+    post:
+      operationId: simulateRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimulateRequest" }
+      responses:
+        "200":
+          description: Simulation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimulateResponse" }
+
+  /v1/keys:
+    get:
+      operationId: listKeys
+      responses:
+        "200":
+          description: Keys (never includes the secret)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ServiceKey" }
+    post:
+      operationId: createKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scope]
+              properties:
+                name: { type: string, maxLength: 120 }
+                scope: { $ref: "#/components/schemas/KeyScope" }
+      responses:
+        "201":
+          description: Created. The full key is returned only once.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedServiceKey" }
+
+  /v1/keys/{id}/revoke:
+    post:
+      operationId: revokeKey
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Revoked }
+
+components:
+  securitySchemes:
+    serviceKey:
+      type: http
+      scheme: bearer
+
+  parameters:
+    RuleName:
+      name: name
+      in: path
+      required: true
+      schema: { type: string, maxLength: 120 }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Algorithm:
+      type: string
+      enum: [FIXED_WINDOW, SLIDING_WINDOW, TOKEN_BUCKET, LEAKY_BUCKET]
+
+    FailureMode:
+      type: string
+      enum: [FAIL_OPEN, FAIL_CLOSED]
+
+    KeyScope:
+      type: string
+      enum: [CHECK, ADMIN]
+
+    CheckRequest:
+      type: object
+      required: [ruleId, identity]
+      additionalProperties: false
+      properties:
+        ruleId: { type: string, maxLength: 120 }
+        identity:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[A-Za-z0-9._:@/-]+$"
+        cost: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            tier: { type: string, maxLength: 64 }
+
+    CheckResponse:
+      type: object
+      required: [allowed, limit, remaining, resetAt, retryAfterMs, ruleVersion, degraded]
+      properties:
+        allowed: { type: boolean }
+        limit: { type: integer }
+        remaining: { type: integer }
+        resetAt: { type: integer, description: Unix seconds }
+        retryAfterMs: { type: integer }
+        ruleVersion: { type: integer }
+        degraded: { type: boolean }
+
+    RuleOverride:
+      type: object
+      required: [match, limitCount, windowSeconds]
+      properties:
+        match: { type: string, description: "'key:<identity>' or 'tier:<tier>'", maxLength: 200 }
+        limitCount: { type: integer, minimum: 1 }
+        windowSeconds: { type: integer, minimum: 1 }
+        burst: { type: [integer, "null"], minimum: 1 }
+
+    RuleInput:
+      type: object
+      required: [name, algorithm, limitCount, windowSeconds, failureMode]
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 120, pattern: "^[a-z0-9][a-z0-9-]*$" }
+        description: { type: [string, "null"] }
+        algorithm: { $ref: "#/components/schemas/Algorithm" }
+        limitCount: { type: integer, minimum: 1 }
+        windowSeconds: { type: integer, minimum: 1 }
+        burst: { type: [integer, "null"], minimum: 1 }
+        failureMode: { $ref: "#/components/schemas/FailureMode" }
+        enabled: { type: boolean, default: true }
+        overrides:
+          type: array
+          items: { $ref: "#/components/schemas/RuleOverride" }
+
+    Rule:
+      allOf:
+        - $ref: "#/components/schemas/RuleInput"
+        - type: object
+          required: [id, version, createdAt, updatedAt]
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    SimulateRequest:
+      type: object
+      required: [pattern]
+      properties:
+        draft:
+          type: object
+          properties:
+            algorithm: { $ref: "#/components/schemas/Algorithm" }
+            limitCount: { type: integer, minimum: 1 }
+            windowSeconds: { type: integer, minimum: 1 }
+            burst: { type: [integer, "null"], minimum: 1 }
+        pattern:
+          type: object
+          required: [requests, overSeconds]
+          properties:
+            requests: { type: integer, minimum: 1, maximum: 100000 }
+            overSeconds: { type: number, exclusiveMinimum: 0 }
+            shape:
+              type: string
+              enum: [UNIFORM, BURST_START, BOUNDARY_ATTACK, RANDOM]
+              default: UNIFORM
+
+    SimulateResponse:
+      type: object
+      required: [allowed, blocked, timeline]
+      properties:
+        allowed: { type: integer }
+        blocked: { type: integer }
+        firstBlockAt: { type: [integer, "null"] }
+        timeline:
+          type: array
+          items:
+            type: object
+            required: [tMs, allowed, remaining]
+            properties:
+              tMs: { type: integer }
+              allowed: { type: boolean }
+              remaining: { type: integer }
+
+    ServiceKey:
+      type: object
+      required: [id, name, keyPrefix, scope, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        keyPrefix: { type: string }
+        scope: { $ref: "#/components/schemas/KeyScope" }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+
+    CreatedServiceKey:
+      allOf:
+        - $ref: "#/components/schemas/ServiceKey"
+        - type: object
+          required: [key]
+          properties:
+            key: { type: string, description: The full secret. Shown once. }
+
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, examples: [rate_limited, invalid_request, rule_not_found] }
+        message: { type: string }
+        requestId: { type: string }

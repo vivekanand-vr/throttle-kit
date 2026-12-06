@@ -1,0 +1,27 @@
+---
+title: When Redis has a problem
+---
+flowchart TB
+    E("EVALSHA → Redis") -- ok --> OK("Normal decision<br/>degraded = false")
+    E -- "timeout 50 ms · error · circuit open" --> M{"rule.failure_mode"}
+    M -- FAIL_OPEN --> FO("Local fallback limiter<br/>in-memory token bucket per node<br/>limit ÷ node-count")
+    M -- FAIL_CLOSED --> FC("Block<br/>allowed = false<br/>retryAfterMs = 1000")
+    FO --> D1("allowed or blocked<br/>degraded = true")
+    FC --> D2("SDK returns 503<br/>+ Retry-After")
+    OK ~~~ CB["Circuit breaker on Redis:<br/>last 100 calls · ≥ 50% failed or slow<br/>→ open for 5 s → 10 half-open probes"]
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class E step
+    class OK store
+    class M warn
+    class FO step
+    class FC danger
+    class D1,D2 muted
+    class CB note

@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="size" content="1240x640">
+<link rel="stylesheet" href="_diagram.css"></head><body><div class="page">
+<h1>Fixed window — the boundary burst (limit 100 per 60 s)</h1>
+<svg width="1168" height="430" viewBox="0 0 1168 430">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+  </defs>
+  <!-- windows -->
+  <rect x="60" y="70" width="520" height="270" rx="14" fill="#e0e7ff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="580" y="70" width="520" height="270" rx="14" fill="#dbeafe" stroke="#475569" stroke-width="1.5"/>
+  <text x="320" y="102" text-anchor="middle" font-size="20">Window 1 · 0:00 – 0:59</text>
+  <text x="320" y="128" text-anchor="middle" font-size="16" fill="#475569">counter: 100 / 100 ✓</text>
+  <text x="840" y="102" text-anchor="middle" font-size="20">Window 2 · 1:00 – 1:59</text>
+  <text x="840" y="128" text-anchor="middle" font-size="16" fill="#475569">counter resets to 0 → 100 / 100 ✓</text>
+  <!-- quiet traffic -->
+  <g fill="#94a3b8">
+    <rect x="110" y="320" width="10" height="20"/><rect x="190" y="326" width="10" height="14"/><rect x="270" y="322" width="10" height="18"/>
+    <rect x="350" y="328" width="10" height="12"/><rect x="430" y="324" width="10" height="16"/>
+    <rect x="720" y="326" width="10" height="14"/><rect x="820" y="322" width="10" height="18"/><rect x="920" y="328" width="10" height="12"/><rect x="1010" y="324" width="10" height="16"/>
+  </g>
+  <!-- the burst -->
+  <rect x="530" y="170" width="40" height="170" rx="4" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+  <rect x="590" y="170" width="40" height="170" rx="4" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+  <text x="550" y="262" text-anchor="middle" font-size="16" transform="rotate(-90 550 262)">100 req @ 0:59</text>
+  <text x="610" y="262" text-anchor="middle" font-size="16" transform="rotate(-90 610 262)">100 req @ 1:00</text>
+  <!-- boundary -->
+  <line x1="580" y1="40" x2="580" y2="372" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="580" y="30" text-anchor="middle" font-size="16" fill="#dc2626">window boundary: counter resets</text>
+  <!-- bracket -->
+  <path d="M526,160 L526,150 L634,150 L634,160" fill="none" stroke="#dc2626" stroke-width="2"/>
+  <!-- axis -->
+  <line x1="40" y1="340" x2="1130" y2="340" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <text x="60" y="366" font-size="15" fill="#475569">0:00</text><text x="580" y="392" text-anchor="middle" font-size="15" fill="#475569">1:00</text>
+  <text x="1100" y="366" text-anchor="end" font-size="15" fill="#475569">2:00</text><text x="1135" y="345" font-size="15" fill="#475569">time</text>
+</svg>
+<div class="row">
+  <div class="callout bad" style="width:560px">❌ <b>200 requests in about 1 second</b>, and all of them were allowed.<br>Each window only sees its own 100.</div>
+  <div class="callout note" style="width:560px">Kept on purpose as a <b>baseline</b>. It's the cheapest algorithm,<br>and the demo shows the sliding window fixing this.</div>
+</div>
+</div></body></html>

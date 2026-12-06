@@ -1,0 +1,9 @@
+{
+  "name": "@throttlekit/spring-demo",
+  "private": true,
+  "description": "Thin wrapper so Turborepo can run this Maven module's goals",
+  "scripts": {
+    "build": "node ../../scripts/mvn.mjs -pl examples/spring-demo -am -DskipTests package",
+    "dev": "node ../../scripts/mvn.mjs -pl examples/spring-demo spring-boot:run"
+  }
+}

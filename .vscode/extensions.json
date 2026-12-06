@@ -1,0 +1,12 @@
+{
+  "recommendations": [
+    "vscjava.vscode-java-pack",
+    "vmware.vscode-spring-boot",
+    "dbaeumer.vscode-eslint",
+    "bradlc.vscode-tailwindcss",
+    "sumneko.lua",
+    "42crunch.vscode-openapi",
+    "ms-azuretools.vscode-docker",
+    "editorconfig.editorconfig"
+  ]
+}

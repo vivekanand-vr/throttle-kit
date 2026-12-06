@@ -1,0 +1,29 @@
+{
+  "name": "throttlekit",
+  "private": true,
+  "description": "Distributed rate limiting as a service",
+  "packageManager": "pnpm@11.23.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "infra:up": "docker compose -f deploy/docker-compose.yml up -d",
+    "infra:down": "docker compose -f deploy/docker-compose.yml down -v",
+    "infra:logs": "docker compose -f deploy/docker-compose.yml logs -f",
+    "stack:up": "docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml up -d --build",
+    "stack:down": "docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml down -v",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "dev": "turbo run dev --parallel",
+    "contracts:gen": "pnpm --filter @throttlekit/contracts gen",
+    "changeset": "changeset",
+    "release": "turbo run build --filter=@yourscope/throttlekit-node && changeset publish",
+    "docs:diagrams": "node scripts/render-diagrams.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.1.0",
+    "turbo": "^2.11.13"
+  }
+}

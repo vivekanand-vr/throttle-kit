@@ -1,0 +1,38 @@
+---
+title: One repo, two native build tools
+---
+flowchart TB
+    ROOT(["pnpm build · pnpm test<br/>root package.json"]) --> TURBO("Turborepo<br/>task graph + caching")
+    DIRECT(["./mvnw verify<br/>(Java only, direct)"])
+
+    subgraph TS["TypeScript — pnpm workspaces"]
+        direction LR
+        CON("contracts<br/>openapi.yaml → types") --> SDK("sdk-node")
+        CON --> DSH("dashboard")
+        SDK --> EXD("express-demo")
+        AGG("aggregator")
+    end
+
+    subgraph JAVA["Java — Maven multi-module · root pom.xml"]
+        direction LR
+        LIM("limiter-service")
+        STA("spring-boot-starter") --> SPD("spring-demo")
+    end
+
+    TURBO --> TS
+    TURBO -- "module package.json → scripts/mvn.mjs → mvnw" --> JAVA
+    DIRECT --> JAVA
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class ROOT,DIRECT entry
+    class TURBO warn
+    class CON store
+    class SDK,DSH,EXD,AGG step
+    class LIM,STA,SPD step

@@ -1,0 +1,23 @@
+---
+title: Which limit applies? (identity = key_8f2a91, tier = enterprise)
+---
+flowchart TB
+    IN(["check request"]) --> Q1{"override<br/>key:key_8f2a91?"}
+    Q1 -- yes --> U1("use identity override")
+    Q1 -- no --> Q2{"override<br/>tier:enterprise?"}
+    Q2 -- yes --> U2("use tier override")
+    Q2 -- no --> U3("use rule default<br/>limit_count · window_seconds · burst")
+    U1 & U2 & U3 --> OUT("Effective limit<br/>(algorithm + failure mode always from the rule)")
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class IN entry
+    class Q1,Q2 warn
+    class U1,U2,U3 step
+    class OUT store

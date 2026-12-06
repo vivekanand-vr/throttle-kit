@@ -1,0 +1,16 @@
+sequenceDiagram
+    title Right: one atomic Lua script — Redis runs scripts one at a time
+    participant A as Request A
+    participant R as Redis
+    participant B as Request B
+    A->>R: EVALSHA token_bucket
+    activate R
+    Note over R,B: read 99 → decide → write 100 (nothing else runs meanwhile)
+    R-->>A: allowed
+    deactivate R
+    B->>R: EVALSHA token_bucket
+    activate R
+    Note over R,B: read 100 → decide → no change
+    R-->>B: blocked (retryAfterMs)
+    deactivate R
+    Note over A,B: ✅ exactly 100 admitted

@@ -1,0 +1,9 @@
+{
+  "eslint.workingDirectories": [{ "mode": "auto" }],
+  "java.configuration.updateBuildConfiguration": "automatic",
+  "Lua.diagnostics.globals": ["redis", "KEYS", "ARGV"],
+  "files.exclude": {
+    "**/.turbo": true,
+    "**/target": true
+  }
+}

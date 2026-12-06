@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="size" content="1240x620">
+<link rel="stylesheet" href="_diagram.css"></head><body><div class="page">
+<h1>Sliding window counter — estimate the last 60 s from two counters</h1>
+<svg width="1168" height="380" viewBox="0 0 1168 380">
+  <defs>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#e0e7ff"/><line x1="0" y1="0" x2="0" y2="10" stroke="#2563eb" stroke-width="3" opacity="0.35"/>
+    </pattern>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+    <marker id="b" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2563eb"/></marker>
+    <marker id="c" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+  </defs>
+  <!-- previous window -->
+  <rect x="80" y="150" width="500" height="150" rx="14" fill="#e0e7ff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="205" y="150" width="375" height="150" fill="url(#hatch)" stroke="none"/>
+  <rect x="80" y="150" width="500" height="150" rx="14" fill="none" stroke="#475569" stroke-width="1.5"/>
+  <text x="142" y="190" text-anchor="middle" font-size="17">previous</text>
+  <text x="142" y="214" text-anchor="middle" font-size="17">window</text>
+  <text x="392" y="215" text-anchor="middle" font-size="26">prev = 80</text>
+  <text x="392" y="246" text-anchor="middle" font-size="16" fill="#1e3a8a">75% of it still inside the sliding window</text>
+  <!-- current window -->
+  <rect x="580" y="150" width="500" height="150" rx="14" fill="#dbeafe" stroke="#475569" stroke-width="1.5"/>
+  <rect x="580" y="150" width="125" height="150" fill="#bfdbfe" opacity="0.7"/>
+  <rect x="580" y="150" width="500" height="150" rx="14" fill="none" stroke="#475569" stroke-width="1.5"/>
+  <text x="642" y="215" text-anchor="middle" font-size="26">cur = 30</text>
+  <text x="900" y="215" text-anchor="middle" font-size="17" fill="#475569">rest of current window</text>
+  <text x="900" y="240" text-anchor="middle" font-size="17" fill="#475569">(future)</text>
+  <!-- now -->
+  <line x1="705" y1="110" x2="705" y2="330" stroke="#dc2626" stroke-width="2.5"/>
+  <text x="705" y="356" text-anchor="middle" font-size="17" fill="#dc2626">now — 25% into the current window</text>
+  <!-- sliding bracket -->
+  <line x1="207" y1="100" x2="703" y2="100" stroke="#2563eb" stroke-width="2.5" marker-start="url(#b)" marker-end="url(#c)"/>
+  <text x="455" y="88" text-anchor="middle" font-size="18" fill="#1e3a8a">sliding window = last 60 s</text>
+  <line x1="205" y1="100" x2="205" y2="150" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <!-- axis -->
+  <line x1="60" y1="300" x2="1110" y2="300" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <text x="80" y="324" font-size="15" fill="#475569">−60 s</text><text x="580" y="324" text-anchor="middle" font-size="15" fill="#475569">window start</text><text x="1080" y="324" text-anchor="end" font-size="15" fill="#475569">+60 s</text>
+</svg>
+<div class="row">
+  <div class="callout good" style="width:740px; font-size:20px">
+    <b>estimate</b> = cur + prev × (1 − 0.25) = 30 + 80 × 0.75 = <b>90</b><br>
+    limit 100 → <b>allowed</b>, 10 left
+  </div>
+  <div class="callout note" style="width:380px">Only <b>3 numbers per key</b>: <code>win</code>, <code>cur</code>, <code>prev</code>.<br>Assumes the previous window's traffic was evenly spread.</div>
+</div>
+</div></body></html>

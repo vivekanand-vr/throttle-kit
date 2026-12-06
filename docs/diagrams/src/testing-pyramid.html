@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="size" content="1240x660">
+<link rel="stylesheet" href="_diagram.css"></head><body><div class="page">
+<h1>Testing strategy — many fast tests at the bottom, few slow ones at the top</h1>
+<svg width="1168" height="540" viewBox="0 0 1168 540">
+  <g stroke="#475569" stroke-width="1.5">
+    <path d="M300,40 L380,40 L420,140 L260,140 Z" fill="#fef3c7"/>
+    <path d="M258,146 L422,146 L470,256 L210,256 Z" fill="#fee2e2" stroke="#dc2626"/>
+    <path d="M208,262 L472,262 L520,372 L160,372 Z" fill="#dbeafe"/>
+    <path d="M158,378 L522,378 L570,488 L110,488 Z" fill="#dcfce7" stroke="#16a34a"/>
+  </g>
+  <g font-size="19" text-anchor="middle">
+    <text x="340" y="98">E2E</text>
+    <text x="340" y="208">Integration</text>
+    <text x="340" y="324">Algorithm</text>
+    <text x="340" y="440">Unit</text>
+  </g>
+  <g font-size="17">
+    <text x="620" y="82">examples/express-demo end-to-end · k6 thresholds</text>
+    <text x="620" y="106" fill="#475569">dashboard smoke test</text>
+    <text x="620" y="188">Testcontainers (Redis, Postgres) · two-node rule propagation</text>
+    <text x="620" y="212" fill="#475569">chaos: stop Redis · Toxiproxy latency · NOSCRIPT recovery</text>
+    <text x="620" y="304">Each Lua script against real Redis with injected <tspan font-family="Consolas, monospace">now</tspan></text>
+    <text x="620" y="328" fill="#475569">jqwik property tests: admitted ≤ theoretical bound, always</text>
+    <text x="620" y="420">Override resolution · validation · Decision mapping</text>
+    <text x="620" y="444" fill="#475569">SDK header logic and onError (Vitest) · starter auto-config</text>
+  </g>
+  <g stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4 5">
+    <line x1="430" y1="90" x2="605" y2="90"/><line x1="470" y1="200" x2="605" y2="200"/><line x1="520" y1="316" x2="605" y2="316"/><line x1="566" y1="432" x2="605" y2="432"/>
+  </g>
+  <text x="40" y="60" font-size="15" fill="#475569">slower · fewer</text>
+  <text x="40" y="520" font-size="15" fill="#475569">faster · more</text>
+  <path d="M70,498 L70,80" stroke="#94a3b8" stroke-width="2" marker-end="url(#a)"/>
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+</svg>
+</div></body></html>
