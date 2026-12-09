@@ -129,6 +129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rule change history, newest first */
+        get: operations["listAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -230,11 +247,32 @@ export interface components {
             /** @description The full secret. Shown once. */
             key: string;
         };
+        AuditEntry: {
+            id: number;
+            ruleName?: string | null;
+            /** @description Name of the service key that made the change */
+            actor: string;
+            /** @enum {string} */
+            action: "CREATED" | "UPDATED" | "DELETED" | "ENABLED" | "DISABLED";
+            /** @description "rule" plus, for UPDATED, each changed field as [before, after]; "after" for CREATED; "before" for DELETED. */
+            diff: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            at: string;
+        };
         Error: {
             /**
-             * @example rate_limited
              * @example invalid_request
+             * @example unauthorized
+             * @example forbidden
              * @example rule_not_found
+             * @example rule_disabled
+             * @example rule_exists
+             * @example version_mismatch
+             * @example key_not_found
+             * @example key_already_revoked
+             * @example service_unavailable
              */
             error: string;
             message: string;
@@ -256,7 +294,10 @@ export interface components {
         RuleName: string;
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Rule version, e.g. "7". Send it back as If-Match to avoid overwriting someone else's change. */
+        ETag: string;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -288,6 +329,7 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     listRules: {
@@ -326,6 +368,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -350,6 +394,7 @@ export interface operations {
             /** @description Rule */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -380,6 +425,7 @@ export interface operations {
             /** @description Updated */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -530,6 +576,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listAudit: {
+        parameters: {
+            query?: {
+                /** @description Rule name. History is kept after a rule is deleted. */
+                ruleId?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"][];
+                };
             };
         };
     };

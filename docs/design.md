@@ -85,3 +85,40 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
 - **Follow-up:** this is the failure mode Phase 4 deals with: the 50 ms Resilience4j timeout, a bulkhead
   to cap concurrent Redis calls, and the per-rule failure policy. Phase 8 measures whether a single
   pipelined connection is enough, or whether a small connection pool lowers p99 under bursts.
+
+### Rule cache: refresh, don't expire
+
+- **Context:** The doc first said cached rules "expire after 60 s" as a backstop for missed pub/sub
+  messages. But an expired entry has to be reloaded from Postgres *on the request thread*, and if Postgres
+  is down at that moment the check fails. That breaks the rule that the data plane must keep working
+  without the control plane.
+- **Options considered:** `expireAfterWrite(60s)` / `refreshAfterWrite(60s)` / no TTL, pub/sub only.
+- **Chosen:** `refreshAfterWrite(60s)` plus `expireAfterAccess(1h)` for rules nobody uses any more.
+  A refresh runs in the background while the old value keeps being served; a failed refresh keeps the old
+  value. `rules.updated` also triggers a background refresh, never a blocking reload.
+- **Also:** unknown names are cached as "not found", so bogus ruleIds can't send every check to Postgres.
+  Creating a rule publishes `rules.updated`, which replaces the cached miss on every node.
+- **Consequences:** a node that misses a message serves the old rule for up to ~60 s, and during a long
+  Postgres outage it serves the last known rules indefinitely. Both are the intended trade-off.
+  Measured propagation with pub/sub working: 38–62 ms between two nodes.
+
+### Announcing changes after commit
+
+- **Context:** A node that receives `rules.updated` reloads from Postgres. If the message went out before
+  the transaction committed, the reload could read the *old* row and cache it as current.
+- **Chosen:** `RuleService` raises a `RuleChangedEvent` inside the transaction, and a
+  `@TransactionalEventListener` (after commit) refreshes the local cache and publishes to Redis. The local
+  refresh comes first, so the node that made the change is consistent even if Redis pub/sub is down.
+- **Consequences:** if Redis is down when publishing, the other nodes catch up on their next 60 s refresh.
+
+### Service-key auth without Spring Security
+
+- **Context:** There are two scopes (`CHECK`, `ADMIN`), one header, and a hot path where every
+  microsecond counts.
+- **Chosen:** one `OncePerRequestFilter` plus a Caffeine cache of SHA-256 key hash → key. Revocation is
+  announced on `keys.revoked`, so it applies everywhere at once; the 60 s cache TTL is only the backstop.
+- **Rejected for now:** Spring Security. It's the right tool once the dashboard gets real user accounts
+  (OIDC, docs §23), but for bearer service keys it adds a filter chain and configuration without adding
+  protection.
+- **Consequences:** `last_used_at` is written at most once a minute per key, on a virtual thread, so busy
+  keys don't turn every check into a database write.

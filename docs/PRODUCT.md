@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 2 done (atomic Lua algorithms). Next: Phase 3, decision API and rule management |
+| **Status** | Phase 3 done (decision API, rule management, service keys). Next: Phase 4, failure policy and resilience |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -272,7 +272,9 @@ The result is that **the data plane keeps working even if Postgres is down**, be
 Pub/sub is fire-and-forget, so a node that is disconnected at that moment will miss the message. Two safety nets cover this:
 
 - **Version check:** a node only replaces its cached rule when the new version is higher.
-- **Expiry backstop:** Caffeine entries also expire after 60 s (`expireAfterWrite`), so a missed message heals itself within a minute.
+- **Refresh backstop:** cached rules are *refreshed* in the background every 60 s (`refreshAfterWrite`), so a missed message heals itself within a minute. They are refreshed, not expired: if Postgres is down during a refresh, the last known rule keeps being served, so the data plane survives a Postgres outage.
+- **Unknown rules are cached too** (as "not found"), so a caller sending bogus ruleIds can't make every check hit Postgres. Creating the rule publishes `rules.updated`, which replaces the cached miss.
+- **The changing node updates itself first**, right after commit, so it's consistent even when Redis pub/sub is down. Measured end to end: a change made on one node is applied on another in **38–62 ms**.
 
 ---
 
@@ -832,7 +834,8 @@ The algorithm and the failure mode always come from the rule. Overrides only cha
 | `rl:{<ruleId>:<identity>}:tb` | HASH | `tokens`, `ts` | 2 × time to refill |
 | `rl:{<ruleId>:<identity>}:lb` | HASH | `level`, `ts` | 2 × time to drain |
 | `sim:<uuid>:...` | HASH | simulator scratch keys | 60 s |
-| `rules.updated` | pub/sub channel | `{"ruleId":"...","version":8}` | — |
+| `rules.updated` | pub/sub channel | `{"ruleId":"...","version":8,"deleted":false}` | — |
+| `keys.revoked` | pub/sub channel | `{"keyHash":"<sha-256 hex>"}`: drops a revoked key from every node's cache at once | — |
 | `decisions` | STREAM | one entry per decision | capped with `MAXLEN ~ 1000000` |
 
 **Key design notes**
@@ -913,6 +916,7 @@ All endpoints are JSON over HTTP. Authentication is `Authorization: Bearer <serv
 | 403 | `forbidden` | Key lacks the needed scope |
 | 404 | `rule_not_found` | Unknown `ruleId` |
 | 409 | `rule_disabled` | Rule exists but is disabled (the SDK treats this as allow) |
+| 503 | `service_unavailable` | Redis (or, on a cold cache, Postgres) is unreachable. Phase 4 replaces the Redis case with the rule's failure policy |
 
 Error body shape (used by every endpoint):
 
@@ -951,7 +955,7 @@ Error body shape (used by every endpoint):
 }
 ```
 
-`PUT` accepts an optional `If-Match: <version>` header and returns `412` if someone else changed the rule first. This prevents two dashboard users silently overwriting each other.
+Responses carry `ETag: "<version>"`. `PUT` accepts an optional `If-Match: <version>` header and returns `412 version_mismatch` if someone else changed the rule first. Creating a name that exists returns `409 rule_exists`. The name can't be changed by `PUT`. This prevents two dashboard users silently overwriting each other.
 
 ### 11.3 Service keys (admin)
 
@@ -1154,7 +1158,7 @@ throttlekit:
 
 | Area | Approach |
 |---|---|
-| Service keys | Random 32 bytes, formatted `tk_live_<base62>`. Stored as **SHA-256** (fine for high-entropy random keys and fast enough for the hot path; bcrypt would add ~50 ms per check). Validated keys are cached for 60 s. |
+| Service keys | `tk_live_` + 43 random base62 characters (~256 bits). Stored as **SHA-256** (fine for high-entropy random keys and fast enough for the hot path; bcrypt would add ~50 ms per check). Validated keys are cached for 60 s, and a revocation is announced on `keys.revoked`, so it applies on every node at once. `last_used_at` is written at most once a minute per key, off the request thread. |
 | Key display | The full key is shown **once** at creation. After that, only `key_prefix` is shown. |
 | Scopes | `CHECK` keys can't change rules. `ADMIN` keys are only held by the dashboard server. |
 | Input validation | Identity charset and length, cost range, rule field `CHECK` constraints. Unknown JSON fields are rejected. |
@@ -1382,15 +1386,17 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 3 — Decision API and rule management (week 2)
 
-- [ ] Flyway `V1__init.sql` (§10.1)
-- [ ] Write `packages/contracts/openapi.yaml` for `/v1/check` and `/v1/rules`
-- [ ] `POST /v1/check` with validation and error shapes
-- [ ] Rule CRUD + overrides + audit + `If-Match` versioning
-- [ ] Caffeine rule cache + `rules.updated` publish/subscribe + 60 s expiry
-- [ ] Override resolution (identity → tier → default)
-- [ ] Service keys: table, `POST /v1/keys`, auth filter, scopes, bootstrap admin key
+- [x] Flyway `V1__init.sql` (§10.1)
+- [x] Write `packages/contracts/openapi.yaml` for `/v1/check` and `/v1/rules`
+- [x] `POST /v1/check` with validation and error shapes
+- [x] Rule CRUD + overrides + audit + `If-Match` versioning
+- [x] Caffeine rule cache + `rules.updated` publish/subscribe + 60 s expiry
+- [x] Override resolution (identity → tier → default)
+- [x] Service keys: table, `POST /v1/keys`, auth filter, scopes, bootstrap admin key
 
 **Done when:** changing a rule via the API changes behaviour on **two running instances within 1 second**.
+
+**Result:** ✅ `RulePropagationTest` runs two separate app instances on one Postgres and Redis. Changes made on node A reach node B in **38–62 ms** (updates, disable, delete, a create replacing a cached miss, and key revocation). 82 tests in `limiter-service`.
 
 ### Phase 4 — Failure policy and resilience (weeks 2–3)
 

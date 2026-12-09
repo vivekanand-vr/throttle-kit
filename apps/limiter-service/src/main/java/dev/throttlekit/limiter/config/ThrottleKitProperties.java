@@ -11,15 +11,23 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties(prefix = "throttlekit")
 public record ThrottleKitProperties(
-        Redis redis,
-        Rules rules,
-        Fallback fallback,
-        Events events,
+        @DefaultValue Redis redis,
+        @DefaultValue Rules rules,
+        @DefaultValue Auth auth,
+        @DefaultValue Fallback fallback,
+        @DefaultValue Events events,
         String bootstrapAdminKey) {
 
     public record Redis(@DefaultValue("50ms") Duration timeout) {}
 
-    public record Rules(@DefaultValue("60s") Duration cacheTtl) {}
+    /**
+     * @param cacheTtl     how long a cached rule is served before it's refreshed in the background
+     * @param idleEviction rules not used for this long are dropped from the cache
+     */
+    public record Rules(@DefaultValue("60s") Duration cacheTtl, @DefaultValue("1h") Duration idleEviction) {}
+
+    /** @param cacheTtl how long a validated service key is trusted before it's checked against Postgres again */
+    public record Auth(@DefaultValue("60s") Duration cacheTtl) {}
 
     public record Fallback(@DefaultValue("1") int nodeCount) {}
 

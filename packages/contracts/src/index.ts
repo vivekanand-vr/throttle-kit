@@ -17,3 +17,4 @@ export type SimulateResponse = Schemas["SimulateResponse"];
 export type ServiceKey = Schemas["ServiceKey"];
 export type CreatedServiceKey = Schemas["CreatedServiceKey"];
 export type ApiError = Schemas["Error"];
+export type AuditEntry = Schemas["AuditEntry"];
