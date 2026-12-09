@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 0 done (skeleton scaffolded) |
+| **Status** | Phase 1 done (naive limiter + race proof). Next: Phase 2 |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -1330,22 +1330,24 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 0 — Monorepo skeleton (days 1–2)
 
-- [ ] `git init`; add `.gitignore`, `.editorconfig`, `.nvmrc`, `.java-version`
-- [ ] Root `package.json`, `pnpm-workspace.yaml`, `turbo.json`
-- [ ] Maven wrapper, root `pom.xml` (parent + modules), `scripts/mvn.mjs`
-- [ ] Empty `apps/limiter-service` (Spring Boot parent; Web, Actuator, JDBC, Flyway, Postgres, Data Redis, Validation)
-- [ ] Empty `apps/aggregator`, `apps/dashboard` (`create-next-app`), `packages/sdk-node`, `packages/contracts`, `packages/spring-boot-starter`
-- [ ] `deploy/docker-compose.yml`
-- [ ] GitHub Actions CI with `java` and `node` jobs
+- [x] `git init`; add `.gitignore`, `.editorconfig`, `.nvmrc`, `.java-version`
+- [x] Root `package.json`, `pnpm-workspace.yaml`, `turbo.json`
+- [x] Maven wrapper, root `pom.xml` (parent + modules), `scripts/mvn.mjs`
+- [x] Empty `apps/limiter-service` (Spring Boot parent; Web, Actuator, JDBC, Flyway, Postgres, Data Redis, Validation)
+- [x] Empty `apps/aggregator`, `apps/dashboard` (`create-next-app`), `packages/sdk-node`, `packages/contracts`, `packages/spring-boot-starter`
+- [x] `deploy/docker-compose.yml`
+- [x] GitHub Actions CI with `java` and `node` jobs *(written, parked in `docs/ci/` until a token with `workflow` scope is used)*
 
 **Done when:** `pnpm infra:up` starts the infrastructure, `pnpm build` builds every module and CI is green.
 
 ### Phase 1 — The naive limiter, wrong on purpose (days 3–4)
 
-- [ ] `NaiveLimiter`: `GET` → compare → `INCR` with `EXPIRE`
-- [ ] Concurrency test: 1,000 virtual threads, limit 100
+- [x] `NaiveLimiter`: `GET` → compare → `INCR` with `EXPIRE` → `NaiveFixedWindowLimiter` in `apps/limiter-service/.../limiter/naive/`
+- [x] Concurrency test: 1,000 virtual threads, limit 100 → `NaiveLimiterRaceTest` (plus a deterministic two-thread interleaving test)
 
 **Done when:** you have a test that **proves** it over-admits. Keep it in the repo as `NaiveLimiterRaceTest`, because it justifies everything after it.
+
+**Result:** ✅ 1,000 concurrent requests at limit 100 admitted **490, 510, 636 and 549** across four runs, about 5–6× the limit. See [design.md](design.md#atomicity-check-then-act-vs-one-atomic-script).
 
 ### Phase 2 — Atomic algorithms in Lua (weeks 1–2)
 
