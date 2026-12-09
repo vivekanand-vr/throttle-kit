@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@SpringBootTest
+@SpringBootTest(properties = "management.server.port=0")
 @Import(TestcontainersConfiguration.class)
 class LimiterApplicationTests {
 

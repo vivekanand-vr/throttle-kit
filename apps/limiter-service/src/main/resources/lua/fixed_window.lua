@@ -1,7 +1,7 @@
 -- Fixed window (baseline, flawed at window edges on purpose). See docs/PRODUCT.md §9.3.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:fw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
--- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms }
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
 local window = tonumber(ARGV[2])
 local cost   = tonumber(ARGV[3])
@@ -27,4 +27,4 @@ end
 
 redis.call('HSET', KEYS[1], 'win', win, 'count', count)
 redis.call('PEXPIRE', KEYS[1], window * 2)
-return { allowed, limit - count, retry_ms, reset_ms }
+return { allowed, limit - count, retry_ms, reset_ms, now }

@@ -32,6 +32,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
   /v1/rules:
     get:
@@ -56,6 +57,9 @@ paths:
       responses:
         "201":
           description: Created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Rule" }
@@ -70,6 +74,8 @@ paths:
       responses:
         "200":
           description: Rule
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Rule" }
@@ -91,6 +97,8 @@ paths:
       responses:
         "200":
           description: Updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Rule" }
@@ -181,8 +189,38 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /v1/audit:
+    get:
+      operationId: listAudit
+      summary: Rule change history, newest first
+      parameters:
+        - name: ruleId
+          in: query
+          required: false
+          description: Rule name. History is kept after a rule is deleted.
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEntry" }
 
 components:
+  headers:
+    ETag:
+      description: Rule version, e.g. "7". Send it back as If-Match to avoid overwriting someone else's change.
+      schema: { type: string }
+
   securitySchemes:
     serviceKey:
       type: http
@@ -341,10 +379,27 @@ components:
           properties:
             key: { type: string, description: The full secret. Shown once. }
 
+    AuditEntry:
+      type: object
+      required: [id, actor, action, diff, at]
+      properties:
+        id: { type: integer }
+        ruleName: { type: [string, "null"] }
+        actor: { type: string, description: Name of the service key that made the change }
+        action: { type: string, enum: [CREATED, UPDATED, DELETED, ENABLED, DISABLED] }
+        diff:
+          type: object
+          description: '"rule" plus, for UPDATED, each changed field as [before, after]; "after" for CREATED; "before" for DELETED.'
+          additionalProperties: true
+        at: { type: string, format: date-time }
+
     Error:
       type: object
       required: [error, message]
       properties:
-        error: { type: string, examples: [rate_limited, invalid_request, rule_not_found] }
+        error:
+          type: string
+          examples: [invalid_request, unauthorized, forbidden, rule_not_found, rule_disabled, rule_exists,
+                     version_mismatch, key_not_found, key_already_revoked, service_unavailable]
         message: { type: string }
         requestId: { type: string }
