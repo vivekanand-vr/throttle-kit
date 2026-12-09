@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 3 done: `/v1/check`, rule management with audit and versioning, service keys, and rule changes reaching every node in under 100 ms. Next: Phase 4, failure policy and resilience. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 4 done: when Redis fails or slows down, each rule's fail-open/fail-closed policy answers, a circuit breaker protects Redis, and recovery is automatic (chaos-tested). Next: Phase 5, Node SDK. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 

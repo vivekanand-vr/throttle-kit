@@ -1,34 +1,55 @@
 package dev.throttlekit.limiter.decision;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import dev.throttlekit.limiter.algorithm.Decision;
 import dev.throttlekit.limiter.algorithm.EffectiveLimit;
 import dev.throttlekit.limiter.algorithm.RateLimitAlgorithms;
 import dev.throttlekit.limiter.error.ApiException;
+import dev.throttlekit.limiter.resilience.LocalFallbackLimiter;
+import dev.throttlekit.limiter.resilience.RedisGuard;
+import dev.throttlekit.limiter.resilience.RedisUnavailableException;
 import dev.throttlekit.limiter.rules.OverrideResolver;
 import dev.throttlekit.limiter.rules.Rule;
 import dev.throttlekit.limiter.rules.RuleCache;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 
 /**
- * The data-plane hot path (docs/PRODUCT.md §6.4): cached rule → override → one Lua call.
+ * The data-plane hot path (docs/PRODUCT.md §6.4): cached rule → override → one guarded Lua call.
  *
- * <p>Redis failures propagate for now and become 503s. Phase 4 adds the per-rule failure policy.
+ * <p>If Redis is unavailable (timeout, error, open circuit, full bulkhead), the rule's failure policy
+ * answers instead (docs/PRODUCT.md §14.1), and the decision is marked {@code degraded}:
+ * <ul>
+ *   <li>{@code FAIL_OPEN}: the per-node {@link LocalFallbackLimiter} decides.</li>
+ *   <li>{@code FAIL_CLOSED}: blocked, retry after 1 s.</li>
+ * </ul>
  */
 @Service
 public class DecisionService {
 
+    static final long FAIL_CLOSED_RETRY_MS = 1_000;
+
+    private static final Logger log = LoggerFactory.getLogger(DecisionService.class);
+
     private final RuleCache rules;
     private final RateLimitAlgorithms algorithms;
-    private final MeterRegistry meters;
+    private final RedisGuard redis;
+    private final LocalFallbackLimiter fallback;
+    private final DecisionMetrics metrics;
 
-    public DecisionService(RuleCache rules, RateLimitAlgorithms algorithms, MeterRegistry meters) {
+    public DecisionService(RuleCache rules, RateLimitAlgorithms algorithms, RedisGuard redis,
+                           LocalFallbackLimiter fallback, DecisionMetrics metrics) {
         this.rules = rules;
         this.algorithms = algorithms;
-        this.meters = meters;
+        this.redis = redis;
+        this.fallback = fallback;
+        this.metrics = metrics;
+        redis.onRecovered(() -> {
+            log.info("Redis circuit closed again; dropping fallback buckets");
+            fallback.clear();
+        });
     }
 
     public Decision decide(String ruleId, String identity, int cost, String tier) {
@@ -38,20 +59,27 @@ public class DecisionService {
         }
         EffectiveLimit limit = OverrideResolver.resolve(rule, identity, tier);
 
-        Timer.Sample sample = Timer.start(meters);
-        Decision decision = algorithms.get(rule.algorithm()).check(limit, identity, cost);
-        // Tags hold rule names only, never identities: millions of identities would mean millions of series.
-        sample.stop(Timer.builder("throttlekit.decision")
-                .description("Time to make one decision, including the Redis round trip")
-                .tag("rule", rule.name())
-                .tag("algorithm", rule.algorithm().name())
-                .register(meters));
-        Counter.builder("throttlekit.decisions")
-                .tag("rule", rule.name())
-                .tag("outcome", decision.allowed() ? "allowed" : "blocked")
-                .tag("degraded", Boolean.toString(decision.degraded()))
-                .register(meters)
-                .increment();
+        Timer.Sample sample = Timer.start();
+        Decision decision;
+        try {
+            decision = redis.call(() -> algorithms.get(rule.algorithm()).check(limit, identity, cost));
+        } catch (RedisUnavailableException e) {
+            decision = applyFailurePolicy(rule, limit, identity, cost, e);
+        }
+        sample.stop(metrics.decisionTimer(rule.name(), rule.algorithm()));
+        metrics.decided(rule.name(), decision.allowed(), decision.degraded());
         return decision;
+    }
+
+    private Decision applyFailurePolicy(Rule rule, EffectiveLimit limit, String identity, int cost,
+                                        RedisUnavailableException cause) {
+        metrics.fellBack(rule.name(), rule.failureMode());
+        log.debug("Rule {}: {} → {}", rule.name(), cause.getMessage(), rule.failureMode());
+        return switch (rule.failureMode()) {
+            case FAIL_OPEN -> fallback.check(limit, identity, cost);
+            case FAIL_CLOSED -> new Decision(false, limit.limitCount(), 0, FAIL_CLOSED_RETRY_MS,
+                    Math.floorDiv(System.currentTimeMillis() + FAIL_CLOSED_RETRY_MS + 999, 1000),
+                    limit.ruleVersion(), true);
+        };
     }
 }

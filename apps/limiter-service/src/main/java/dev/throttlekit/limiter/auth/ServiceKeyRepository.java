@@ -26,7 +26,7 @@ public class ServiceKeyRepository {
         return jdbc.sql("""
                 INSERT INTO api_credential (id, name, key_prefix, key_hash, scope)
                 VALUES (:id, :name, :prefix, :hash, :scope)
-                RETURNING """ + " " + COLUMNS)
+                RETURNING""" + " " + COLUMNS)
                 .param("id", UUID.randomUUID())
                 .param("name", name)
                 .param("prefix", keyPrefix)

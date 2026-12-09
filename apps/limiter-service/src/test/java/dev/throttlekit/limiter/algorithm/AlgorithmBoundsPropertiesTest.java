@@ -16,6 +16,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import dev.throttlekit.limiter.algorithm.lua.LuaScriptExecutor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -48,7 +49,7 @@ class AlgorithmBoundsPropertiesTest {
                 new RedisStandaloneConfiguration(REDIS.getHost(), REDIS.getMappedPort(6379)));
         factory.afterPropertiesSet();
         factory.start();
-        LuaScriptExecutor executor = new LuaScriptExecutor(new StringRedisTemplate(factory));
+        LuaScriptExecutor executor = new LuaScriptExecutor(new StringRedisTemplate(factory), new SimpleMeterRegistry());
         ALGORITHMS = Map.of(
                 Algorithm.FIXED_WINDOW, new FixedWindowAlgorithm(executor),
                 Algorithm.SLIDING_WINDOW, new SlidingWindowAlgorithm(executor),

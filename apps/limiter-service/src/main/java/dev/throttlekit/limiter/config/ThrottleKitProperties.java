@@ -18,7 +18,8 @@ public record ThrottleKitProperties(
         @DefaultValue Events events,
         String bootstrapAdminKey) {
 
-    public record Redis(@DefaultValue("50ms") Duration timeout) {}
+    /** @param scriptTimeout per-call timeout for the rate-limit scripts (EVAL/EVALSHA) on the hot path */
+    public record Redis(@DefaultValue("50ms") Duration scriptTimeout) {}
 
     /**
      * @param cacheTtl     how long a cached rule is served before it's refreshed in the background
@@ -29,6 +30,10 @@ public record ThrottleKitProperties(
     /** @param cacheTtl how long a validated service key is trusted before it's checked against Postgres again */
     public record Auth(@DefaultValue("60s") Duration cacheTtl) {}
 
+    /**
+     * @param nodeCount how many limiter nodes share the traffic; each node's fallback limiter allows
+     *                  limit ÷ nodeCount, so the fleet roughly respects the limit while Redis is away
+     */
     public record Fallback(@DefaultValue("1") int nodeCount) {}
 
     public record Events(

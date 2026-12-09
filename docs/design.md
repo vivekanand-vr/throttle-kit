@@ -122,3 +122,38 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   protection.
 - **Consequences:** `last_used_at` is written at most once a minute per key, on a virtual thread, so busy
   keys don't turn every check into a database write.
+
+### Failure policy: what a check does when Redis can't answer
+
+- **Context:** Redis is the only thing on the data plane that can fail. Each rule says what should happen
+  then (`FAIL_OPEN` or `FAIL_CLOSED`), and Redis must not be hammered while it's sick.
+- **Chosen:**
+  - `RedisGuard` wraps each hot-path call in a Resilience4j circuit breaker around a bulkhead. Every
+    failure becomes `RedisUnavailableException` with a reason (`timeout`, `error`, `circuit_open`,
+    `bulkhead_full`). Programming errors pass through untouched and don't trip the breaker.
+  - `FAIL_OPEN` uses a per-node token bucket at `limit ÷ node-count`, for every algorithm. It's the simplest
+    algorithm that bounds both burst and rate. `FAIL_CLOSED` blocks with `retryAfterMs = 1000`.
+    Both set `degraded: true`.
+  - The timeout is Lettuce's own, not Resilience4j's TimeLimiter: the TimeLimiter needs a future, so every
+    check would pay for an extra thread hop.
+- **Found by the chaos test** (none of these were visible in unit tests):
+  - One 50 ms `spring.data.redis.timeout` also applies to the connection *handshake*, so the app couldn't
+    even connect through Toxiproxy. Fix: a Lettuce `TimeoutSource` that gives 50 ms to `EVAL`/`EVALSHA`
+    only, while everything else keeps 1 s.
+  - The Spring-managed pub/sub listener container failed **startup** when Redis was down. Fix: start it
+    after the app is ready, and retry in the background (0.5 s → 30 s backoff).
+  - Lettuce queues commands while disconnected by default. Switched to `REJECT_COMMANDS`, so checks fail
+    immediately and the breaker opens fast.
+- **Consequences:** during an outage, `FAIL_OPEN` limits are per node, so N nodes allow up to the full
+  limit only if traffic is spread evenly; uneven load balancing lets some identities through a little more.
+  Recovery took 1.1–3.3 s after Redis returned: Lettuce's reconnect backoff plus the breaker's half-open probe.
+
+### Health: an open circuit is "degraded", not "down"
+
+- **Context:** Resilience4j's health indicator turns `/actuator/health` DOWN when the circuit is open.
+  Orchestrators restart pods that report DOWN, which during a Redis outage restarts healthy pods that are
+  answering checks via the failure policy.
+- **Chosen:** `allow-health-indicator-to-fail: false`: the circuit state stays visible in the health
+  details and in `resilience4j_circuitbreaker_state`, but never fails health.
+- **Follow-up:** Spring Data Redis' own health indicator still reports DOWN while Redis is down. Before
+  running in Kubernetes, exclude it from the liveness group (readiness is a separate decision).

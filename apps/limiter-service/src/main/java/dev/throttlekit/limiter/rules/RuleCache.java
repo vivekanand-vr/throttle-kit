@@ -8,6 +8,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 
 import dev.throttlekit.limiter.config.ThrottleKitProperties;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 
@@ -30,14 +31,21 @@ public class RuleCache {
     private static final long MAX_RULES = 10_000;
 
     private final LoadingCache<String, Optional<Rule>> cache;
+    private final Counter loads;
+    private final Counter pubsubRefreshes;
 
     public RuleCache(RuleRepository repository, ThrottleKitProperties properties, MeterRegistry meterRegistry) {
+        this.loads = reloads(meterRegistry, "load");
+        this.pubsubRefreshes = reloads(meterRegistry, "pubsub");
         this.cache = Caffeine.newBuilder()
                 .maximumSize(MAX_RULES)
                 .refreshAfterWrite(properties.rules().cacheTtl())
                 .expireAfterAccess(properties.rules().idleEviction())
                 .recordStats()
-                .build(repository::findByName);
+                .build(name -> {
+                    loads.increment(); // cold miss or periodic refresh
+                    return repository.findByName(name);
+                });
         CaffeineCacheMetrics.monitor(meterRegistry, cache, "rules");
     }
 
@@ -56,8 +64,16 @@ public class RuleCache {
         }
         boolean stale = deleted || cached.isEmpty() || cached.get().version() < version;
         if (stale) {
+            pubsubRefreshes.increment();
             cache.refresh(name);
         }
+    }
+
+    private static Counter reloads(MeterRegistry meters, String reason) {
+        return Counter.builder("throttlekit.rule.cache.reloads")
+                .description("Rule reloads from Postgres: 'load' = miss or periodic refresh, 'pubsub' = change message")
+                .tag("reason", reason)
+                .register(meters);
     }
 
     /** For tests and diagnostics. */

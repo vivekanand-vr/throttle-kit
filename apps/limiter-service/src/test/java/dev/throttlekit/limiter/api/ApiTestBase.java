@@ -11,6 +11,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 
 import dev.throttlekit.limiter.support.SharedContainers;
+import dev.throttlekit.limiter.support.TestKeys;
 import dev.throttlekit.limiter.support.TestApi;
 
 /** The real app on a random port, backed by {@link SharedContainers}, with a known bootstrap ADMIN key. */
@@ -21,7 +22,7 @@ import dev.throttlekit.limiter.support.TestApi;
 @ImportTestcontainers(SharedContainers.class)
 abstract class ApiTestBase {
 
-    static final String ADMIN_KEY = "tk_test_bootstrap_admin_key_0001";
+    static final String ADMIN_KEY = TestKeys.ADMIN;
 
     @LocalServerPort
     int port;

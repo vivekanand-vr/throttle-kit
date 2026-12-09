@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 3 done (decision API, rule management, service keys). Next: Phase 4, failure policy and resilience |
+| **Status** | Phase 4 done (failure policy, circuit breaker, fallback limiter, chaos-tested). Next: Phase 5, Node SDK |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -1122,18 +1122,26 @@ throttlekit:
 
 ![Failure handling when Redis has a problem](diagrams/failure-handling.png)
 
-**Local fallback limiter:** a Caffeine-backed, in-memory token bucket on each node. It uses `limit ÷ throttlekit.fallback.node-count`, so a fleet of 3 nodes still roughly respects the limit while Redis is away. Fail-open therefore means "limited less precisely", not "not limited at all".
+**Local fallback limiter:** a Caffeine-backed, in-memory token bucket on each node, whatever the rule's algorithm. It uses `limit ÷ throttlekit.fallback.node-count` (capacity and refill rate, at least 1), so a fleet of 3 nodes still roughly respects the limit while Redis is away. Fail-open therefore means "limited less precisely", not "not limited at all". It measures time with a monotonic clock, and its buckets are dropped when the circuit closes again, so the next outage starts fresh.
+
+**While disconnected, Lettuce rejects commands instead of queueing them** (`DisconnectedBehavior.REJECT_COMMANDS`). Queueing would make every check wait out the timeout during an outage, then replay a flood of stale checks on reconnect. Lettuce still reconnects and re-subscribes pub/sub in the background.
+
+**The service starts even when Redis is down.** Scripts load on first use, and the pub/sub subscription is started after startup and retried with backoff (0.5 s → 30 s).
+
+**Measured** (`RedisChaosTest`, Redis really stopped and restarted behind Toxiproxy): `FAIL_OPEN` keeps answering from the fallback (4 of 5 allowed at limit 4), `FAIL_CLOSED` blocks with `retryAfterMs = 1000`, the circuit opens and shows in `/actuator/prometheus`, and recovery is automatic **1.1–3.3 s** after Redis is back. With 300 ms of injected latency, every check still answers in under 250 ms (50 ms script timeout, then the failure policy).
 
 ### 14.2 Resilience4j settings (starting values)
 
 | Setting | Value | Why |
 |---|---|---|
-| Redis call timeout | **50 ms** | Way above normal (~1 ms), way below user-noticeable |
-| Circuit breaker window | last **100** calls | |
+| Script timeout (`EVAL`/`EVALSHA`) | **50 ms** (`throttlekit.redis.script-timeout`) | Way above normal (~1 ms), way below user-noticeable |
+| Other Redis commands | **1 s** (`spring.data.redis.timeout`) | Connection handshake, pub/sub, `SCRIPT LOAD`, `PUBLISH`. A 50 ms handshake timeout couldn't connect over a slightly slow network |
+| Circuit breaker window | last **100** calls, evaluated from **20** | Opens within a few dozen failing checks instead of waiting for 100 |
 | Failure-rate threshold | **50 %** (slow calls > 50 ms count as failures) | |
-| Open-state wait | **5 s** | Stop hammering a sick Redis |
+| Open-state wait | **5 s**, then half-open automatically | Stop hammering a sick Redis; recover without waiting for traffic |
 | Half-open probes | **10** calls | Small probe avoids thundering herd on recovery |
-| Bulkhead (semaphore) | **500** concurrent Redis calls | Caps pile-up if Redis gets slow |
+| Bulkhead (semaphore) | **500** concurrent Redis calls | Caps pile-up if Redis gets slow; a full bulkhead counts as a failure |
+| Health indicator | reports the circuit, **never DOWN** | An open circuit means degraded, not down: failing health would get healthy pods restarted during a Redis outage |
 
 ### 14.3 Failure catalogue
 
@@ -1176,11 +1184,12 @@ throttlekit:
 | Metric | Type | Labels |
 |---|---|---|
 | `throttlekit_decisions_total` | counter | `rule`, `outcome` (`allowed`/`blocked`), `degraded` |
-| `throttlekit_decision_seconds` | histogram | `rule`, `algorithm` |
+| `throttlekit_decision_seconds` | histogram | `rule`, `algorithm` (includes Redis or the fallback) |
 | `throttlekit_redis_seconds` | histogram | `script` |
-| `throttlekit_redis_errors_total` | counter | `reason` (`timeout`/`error`/`circuit_open`) |
+| `throttlekit_redis_errors_total` | counter | `reason` (`timeout`/`error`/`circuit_open`/`bulkhead_full`) |
 | `throttlekit_fallback_decisions_total` | counter | `rule`, `mode` |
-| `throttlekit_rule_cache_reloads_total` | counter | `reason` (`pubsub`/`expiry`/`miss`) |
+| `throttlekit_rule_cache_reloads_total` | counter | `reason` (`load` = miss or periodic refresh, `pubsub` = change message) |
+| `cache_gets_total`, `cache_size`, … | (Caffeine) | `cache="rules"` |
 | `throttlekit_decision_events_dropped_total` | counter | — |
 | `resilience4j_circuitbreaker_state` | gauge | (from Resilience4j) |
 | `throttlekit_aggregator_lag_entries` | gauge | (aggregator: stream pending count) |
@@ -1210,7 +1219,8 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `spring.threads.virtual.enabled` | — | `true` |
 | `spring.datasource.url` | `DB_URL` | `jdbc:postgresql://localhost:5432/throttlekit` |
 | `spring.data.redis.url` | `REDIS_URL` | `redis://localhost:6379` |
-| `throttlekit.redis.timeout` | — | `50ms` |
+| `spring.data.redis.timeout` | — | `1s` (everything except the rate-limit scripts) |
+| `throttlekit.redis.script-timeout` | — | `50ms` (hot path: `EVAL`/`EVALSHA`) |
 | `throttlekit.rules.cache-ttl` | — | `60s` |
 | `throttlekit.fallback.node-count` | `TK_NODE_COUNT` | `1` |
 | `throttlekit.events.queue-size` | — | `10000` |
@@ -1400,13 +1410,15 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 4 — Failure policy and resilience (weeks 2–3)
 
-- [ ] Resilience4j timeout + circuit breaker + bulkhead around Redis (§14.2)
-- [ ] `failure_mode` handling + `degraded` flag
-- [ ] Local fallback limiter
-- [ ] Chaos test (stop the Redis container) and Toxiproxy latency test
-- [ ] Micrometer metrics (§16.1)
+- [x] Resilience4j timeout + circuit breaker + bulkhead around Redis (§14.2)
+- [x] `failure_mode` handling + `degraded` flag
+- [x] Local fallback limiter
+- [x] Chaos test (stop the Redis container) and Toxiproxy latency test
+- [x] Micrometer metrics (§16.1)
 
 **Done when:** killing Redis gives exactly the configured behaviour, recovery is automatic and the circuit state shows up in metrics.
+
+**Result:** ✅ `RedisChaosTest` stops and restarts a real Redis container behind Toxiproxy: `FAIL_OPEN` limits locally, `FAIL_CLOSED` blocks with a 1 s retry, the open circuit appears in `/actuator/prometheus` (health stays up), and recovery is automatic 1.1–3.3 s after Redis returns. 300 ms of injected latency is cut to under 250 ms per check. 99 tests in `limiter-service`.
 
 ### Phase 5 — Node SDK (week 3)
 
@@ -1503,6 +1515,9 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D15 | **Spring Boot 3.5.x, not 4.x** | Matches the stack in the original guide (Boot 3 + `resilience4j-spring-boot3`). 4.x is now current and 3.5 is near or past its OSS support end (check spring.io/projects/spring-boot#support), so plan an upgrade (Jackson 3, modular starters) as a later milestone |
 | D16 | **TypeScript 5.9 and ESLint 9** | Newest versions that every tool in the repo (openapi-typescript, typescript-eslint, eslint-config-next) supports today |
 | D17 | **10⁻⁶ tolerance (`EPS`) in Lua admission checks** | Float refill maths must not block a request that exactly fits. Retrying after exactly `retryAfterMs` must succeed. The error allowed is microseconds of early admission |
+| D18 | **Two Redis timeouts: 50 ms for scripts, 1 s for everything else** | One 50 ms timeout also applied to the connection handshake, so a slightly slow network could never connect. Found by the chaos test |
+| D19 | **Lettuce rejects commands while disconnected** | Queued commands would make each check wait out the timeout, then replay stale checks on reconnect |
+| D20 | **Pub/sub subscribes after startup, with retries** | A Spring-managed listener container fails startup when Redis is down, although the data plane works without Redis |
 
 ---
 
