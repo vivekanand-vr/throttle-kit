@@ -1,0 +1,38 @@
+# Issues backlog
+
+Open problems found while building Phases 0–3. Each file is self-contained: copy its title into a GitHub
+issue and paste the body. Delete the file (or move it to `issues/done/`) once the GitHub issue exists.
+
+| # | Issue | Type | Severity |
+|---|---|---|---|
+| 001 | [Rate limits can be exceeded when Redis' clock goes backwards](001-clock-going-backwards-over-admits.md) | Bug | **High** |
+| 002 | [Key revocation is announced before the transaction commits](002-key-revocation-announced-before-commit.md) | Bug | Medium |
+| 003 | [A request whose cost exceeds the limit is blocked forever](003-cost-larger-than-capacity-is-never-admitted.md) | Bug | Medium |
+| 009 | [Docker images have never been built or run](009-docker-images-never-built.md) | Chore | Medium |
+| 010 | [Redis command timeouts under a burst on one shared connection](010-redis-timeouts-under-burst.md) | Follow-up (Phase 4/8) | Medium |
+| 014 | [Upgrade from Spring Boot 3.5 to 4.x](014-upgrade-to-spring-boot-4.md) | Chore | Medium |
+| 015 | [Enable the CI workflow](015-enable-ci-workflow.md) | Chore | Medium |
+| 004 | [Unknown ruleIds can fill the rule cache](004-unknown-rule-ids-can-fill-the-rule-cache.md) | Robustness | Low |
+| 005 | [Deleting and re-creating a rule reuses the old counters](005-recreated-rule-reuses-old-counters.md) | Bug | Low |
+| 006 | [Filtering the audit log by rule can't use an index](006-audit-filter-cannot-use-index.md) | Performance | Low |
+| 007 | [Sliding window: retryAfter is sometimes too short](007-sliding-window-retry-after-can-be-too-short.md) | Bug | Low |
+| 008 | [Dashboard health check guesses the limiter's management port](008-dashboard-health-probe-guesses-the-port.md) | Bug | Low |
+| 011 | [Decision metrics are looked up on every call](011-decision-metrics-looked-up-on-every-call.md) | Performance | Low |
+| 012 | [Mockito "dynamic agent loading" warning](012-mockito-dynamic-agent-warning.md) | Chore | Low |
+| 013 | [Prometheus always shows one limiter target as down](013-prometheus-scrape-target-always-down.md) | Chore | Low |
+
+Suggested order: **001** first (it breaks the core promise), then **002** and **003**, then **015** so CI
+guards every fix after that.
+
+## Already fixed: no issue needed
+
+These came up during the phases and were fixed in the same commit. They're listed so nobody files them again.
+
+| Phase | Bug | Fix |
+|---|---|---|
+| 2 | A caller who waited exactly `retryAfterMs` could still be blocked, because float noise left 0.9999999 tokens (found by jqwik) | 10⁻⁶ tolerance (`EPS`) in the Lua comparisons, design note "Float tolerance" |
+| 2 | Sliding-window `retryAfter` came out as 101 ms instead of 100 ms (float noise in `ceil`) | Same `EPS` change; the test accepts 100–101 and checks that waiting `retryAfterMs` is enough |
+| 2 | Wrong setup in the sliding-window example test (only 20 of 30 requests fit) | The test was wrong, not the script; corrected the test |
+| 2 | Docs §19.2 claimed the sliding window stays ≤ 1.1 × limit | Corrected: ≤ limit per fixed window, ≤ 2 × limit in any window-length span |
+| 3 | `last_used_at` throttling compared boxed `Long`s with `!=` (object references, not values) | Atomic `ConcurrentHashMap.compute` |
+| 3 | Node B in the propagation test connected to `localhost:5432` instead of the test DB | Pass settings as command-line args; `SpringApplicationBuilder.properties()` are lowest-precedence defaults |
