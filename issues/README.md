@@ -8,6 +8,7 @@ issue and paste the body. Delete the file (or move it to `issues/done/`) once th
 | 001 | [Rate limits can be exceeded when Redis' clock goes backwards](001-clock-going-backwards-over-admits.md) | Bug | **High** |
 | 002 | [Key revocation is announced before the transaction commits](002-key-revocation-announced-before-commit.md) | Bug | Medium |
 | 003 | [A request whose cost exceeds the limit is blocked forever](003-cost-larger-than-capacity-is-never-admitted.md) | Bug | Medium |
+| 017 | [The limiter's first check after startup takes longer than the SDK's 50 ms timeout](017-first-check-after-startup-exceeds-sdk-timeout.md) | Bug (performance) | Medium |
 | 009 | [Docker images have never been built or run](009-docker-images-never-built.md) | Chore | Medium |
 | 014 | [Upgrade from Spring Boot 3.5 to 4.x](014-upgrade-to-spring-boot-4.md) | Chore | Medium |
 | 015 | [Enable the CI workflow](015-enable-ci-workflow.md) | Chore | Medium |
@@ -40,3 +41,5 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 4 | A single 50 ms Redis timeout also applied to the connection handshake, so the app couldn't connect over a slightly slow network | Lettuce `TimeoutSource`: 50 ms for `EVAL`/`EVALSHA`, 1 s for everything else |
 | 4 | The app couldn't start while Redis was down (pub/sub listener container failed startup) | Subscribe after startup and retry with backoff |
 | 4 | `@SpringBootTest` with `server.port=0` and `management.server.port=0` serves no separate management port; metrics export is also off in tests | Real free port + `@AutoConfigureObservability` in `RedisChaosTest` |
+| 5 | Generated contract types made request fields with a default (`cost`, `enabled`) required | `openapi-typescript --default-non-nullable false` |
+| 5 | Node SDK claimed Node ≥ 20 but undici 8 needs ≥ 22.19 | `engines.node` raised to `>=22.19` (D21) |

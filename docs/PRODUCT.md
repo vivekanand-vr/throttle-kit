@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 4 done (failure policy, circuit breaker, fallback limiter, chaos-tested). Next: Phase 5, Node SDK |
+| **Status** | Phase 5 done (Node SDK + Express middleware, verified against the real service). Next: Phase 6, Spring Boot starter |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -1030,16 +1030,20 @@ pnpm add @yourscope/throttlekit-node
 
 | Option | Type | Default | Purpose |
 |---|---|---|---|
-| `baseUrl` | string | — | ThrottleKit URL |
+| `baseUrl` | string | — | ThrottleKit URL (a path prefix is kept) |
 | `apiKey` | string | — | Service key (scope `CHECK`) |
+| `client` | `ThrottleKitClient` | — | Instead of `baseUrl`/`apiKey`: share one connection pool between middlewares |
 | `ruleId` | string \| `(req) => string` | — | Rule to apply |
-| `identify` | `(req) => string` | `req.ip` | How to get the identity |
+| `identify` | `(req) => string \| undefined` | `req.ip` | How to get the identity. Missing identities share the bucket `"unknown"` |
 | `cost` | number \| `(req) => number` | `1` | Units per request |
 | `attributes` | `(req) => object` | — | E.g. `{ tier: req.user.plan }` |
 | `onError` | `"fail-open"` \| `"fail-closed"` | `"fail-open"` | When ThrottleKit is unreachable |
 | `timeoutMs` | number | `50` | Per-check timeout |
+| `connections` | number | `64` | Max keep-alive connections to ThrottleKit |
 | `headers` | boolean | `true` | Set `X-RateLimit-*` headers |
-| `onBlocked` | `(req, res, decision) => void` | sends 429 JSON | Custom block response |
+| `onBlocked` | `(req, res, decision) => void` | sends 429 JSON | Custom block response (`Retry-After` already set) |
+| `onLimiterError` | `(error, req) => void` | `console.warn`, max once per 10 s | Told when ThrottleKit couldn't decide |
+| `skip` | `(req) => boolean` | — | Don't rate-limit some requests (health checks) |
 
 **Behaviour**
 
@@ -1048,6 +1052,11 @@ pnpm add @yourscope/throttlekit-node
 - **Does not retry** `/v1/check` by default. A retry doubles latency, and the result would be stale by the time it arrives anyway.
 - When blocked, it sends `429` with `Retry-After = ceil(retryAfterMs / 1000)`.
 - With `onError: "fail-closed"`, it sends `503` with `Retry-After: 1`. The limiter is down, but the caller did not exceed anything.
+- `onError` also covers ThrottleKit answering with an error (unknown rule, bad key): fail-open would otherwise hide misconfiguration, so the cause always goes to `onLimiterError`.
+- `409 rule_disabled` is treated as **allow**, even with fail-closed: the rule was switched off on purpose.
+- Identities ThrottleKit wouldn't accept (over 128 characters, or other characters) are sent as `h:<sha256>`, so any header value works and can't cause a 400.
+- The decision is available to handlers as `res.locals.rateLimit`.
+- Requires **Node.js 22.19+** (undici 8). Node 20 reached end-of-life in April 2026.
 
 **Package build:** `tsup` produces `dist/index.js` (ESM), `dist/index.cjs`, `dist/index.d.ts` and `dist/index.d.cts`. `package.json` uses an `exports` map for both module systems. Versioning is handled with **Changesets**.
 
@@ -1422,14 +1431,16 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 5 — Node SDK (week 3)
 
-- [ ] `ThrottleKitClient` (undici pool, timeout) using generated contract types
-- [ ] `throttle()` Express middleware (§12.2)
-- [ ] Vitest tests with a mock server
-- [ ] `tsup` dual build, `exports` map, README
-- [ ] `examples/express-demo`
-- [ ] Changesets; `npm pack` locally, then publish scoped with `--access public`
+- [x] `ThrottleKitClient` (undici pool, timeout) using generated contract types
+- [x] `throttle()` Express middleware (§12.2)
+- [x] Vitest tests with a mock server
+- [x] `tsup` dual build, `exports` map, README
+- [x] `examples/express-demo`
+- [x] Changesets; `npm pack` locally, then publish scoped with `--access public` *(packed and installed into a fresh app; publishing is your step: rename `@yourscope` first)*
 
 **Done when:** a fresh Express app adds rate limiting with **one install and one middleware**.
+
+**Result:** ✅ The packed tarball (13.5 KB; `dist/`, README, `package.json`; only dependency `undici`) was installed into a new npm project outside the monorepo. A 12-line Express app using `throttle()` ran against the **real** limiter: 5 requests allowed, then `429` with `Retry-After`; another caller unaffected. 28 Vitest tests (client + middleware against a mock server). Found along the way: the limiter's very first check after startup took over 50 ms, so that one request failed open (issue 017).
 
 ### Phase 6 — Spring Boot starter (week 3)
 
@@ -1518,6 +1529,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D18 | **Two Redis timeouts: 50 ms for scripts, 1 s for everything else** | One 50 ms timeout also applied to the connection handshake, so a slightly slow network could never connect. Found by the chaos test |
 | D19 | **Lettuce rejects commands while disconnected** | Queued commands would make each check wait out the timeout, then replay stale checks on reconnect |
 | D20 | **Pub/sub subscribes after startup, with retries** | A Spring-managed listener container fails startup when Redis is down, although the data plane works without Redis |
+| D21 | **Node SDK requires Node.js 22.19+** | undici 8 needs it, and Node 20 is end-of-life (April 2026) |
 
 ---
 

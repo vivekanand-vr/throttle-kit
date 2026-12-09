@@ -157,3 +157,21 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   details and in `resilience4j_circuitbreaker_state`, but never fails health.
 - **Follow-up:** Spring Data Redis' own health indicator still reports DOWN while Redis is down. Before
   running in Kubernetes, exclude it from the liveness group (readiness is a separate decision).
+
+### Node SDK: what counts as an error
+
+- **Context:** The SDK sits on the caller's hot path. It must never make the caller's API less available
+  than ThrottleKit itself, and it must never hide misconfiguration silently.
+- **Chosen:**
+  - A blocked request is a *decision*, not an error. `ThrottleKitClient.check()` throws only when no
+    decision was made (`timeout`, `network`, `http`, `invalid_response`).
+  - All of those go through the SDK's `onError` (fail-open by default), **including** ThrottleKit answering
+    with an error such as `rule_not_found` or `unauthorized`. Failing closed on a typo would take an API
+    down; failing open silently would hide the typo. So the cause always goes to `onLimiterError`
+    (default: `console.warn`, at most once per 10 s).
+  - `rule_disabled` is the exception: allow, no warning. Disabling a rule is a deliberate operator action.
+  - Identities ThrottleKit would reject are hashed to `h:<sha256>`, so a header value can't turn into a 400
+    and, through `onError`, into silently unlimited traffic.
+  - No retries, no in-process caching of decisions.
+- **Consequences:** with fail-open, a misconfigured rule name means no rate limiting until someone reads
+  the warning. That's the documented trade; teams that prefer the opposite set `onError: "fail-closed"`.

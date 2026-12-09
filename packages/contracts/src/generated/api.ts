@@ -160,7 +160,7 @@ export interface components {
             ruleId: string;
             identity: string;
             /** @default 1 */
-            cost: number;
+            cost?: number;
             attributes?: {
                 tier?: string;
             };
@@ -191,7 +191,7 @@ export interface components {
             burst?: number | null;
             failureMode: components["schemas"]["FailureMode"];
             /** @default true */
-            enabled: boolean;
+            enabled?: boolean;
             overrides?: components["schemas"]["RuleOverride"][];
         };
         Rule: components["schemas"]["RuleInput"] & {
@@ -217,7 +217,7 @@ export interface components {
                  * @default UNIFORM
                  * @enum {string}
                  */
-                shape: "UNIFORM" | "BURST_START" | "BOUNDARY_ATTACK" | "RANDOM";
+                shape?: "UNIFORM" | "BURST_START" | "BOUNDARY_ATTACK" | "RANDOM";
             };
         };
         SimulateResponse: {

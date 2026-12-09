@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 4 done: when Redis fails or slows down, each rule's fail-open/fail-closed policy answers, a circuit breaker protects Redis, and recovery is automatic (chaos-tested). Next: Phase 5, Node SDK. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 5 done: the Node SDK (`ThrottleKitClient` + Express `throttle()` middleware) works with one install and one middleware, verified against the real service. Next: Phase 6, Spring Boot starter. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 
