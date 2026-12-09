@@ -1,7 +1,7 @@
 -- Sliding window counter (recommended default). See docs/PRODUCT.md §9.4.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:sw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
--- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms }
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
 local window = tonumber(ARGV[2])
 local cost   = tonumber(ARGV[3])
@@ -10,6 +10,9 @@ if now == 0 then
   local t = redis.call('TIME')
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
+
+-- Float tolerance: sums like 0.1 + 0.2 must not reject a request that exactly fits.
+local EPS = 0.000001
 
 local w    = math.floor(now / window)
 local data = redis.call('HMGET', KEYS[1], 'win', 'cur', 'prev')
@@ -31,7 +34,7 @@ local estimate = cur + prev * weight
 local reset_ms = window - into
 
 local allowed, retry_ms = 0, 0
-if estimate + cost <= limit then
+if estimate + cost <= limit + EPS then
   cur = cur + cost
   estimate = estimate + cost
   allowed = 1
@@ -47,4 +50,4 @@ end
 
 redis.call('HSET', KEYS[1], 'win', w, 'cur', cur, 'prev', prev)
 redis.call('PEXPIRE', KEYS[1], window * 2)
-return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms }
+return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms, now }

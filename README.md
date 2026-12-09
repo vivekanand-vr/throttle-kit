@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 1 done (naive limiter proven to over-admit). Next: Phase 2, atomic Lua algorithms. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 2 done: four atomic Lua algorithms, proven under a 1,000-request burst. Next: Phase 3, decision API and rule management. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 

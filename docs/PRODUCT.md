@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 done (naive limiter + race proof). Next: Phase 2 |
+| **Status** | Phase 2 done (atomic Lua algorithms). Next: Phase 3, decision API and rule management |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -510,7 +510,8 @@ All four algorithms follow the same contract:
 - They are written as a **Lua script**, loaded once at startup with `SCRIPT LOAD`, and called with `EVALSHA`. If Redis replies `NOSCRIPT` (for example after a restart), the service reloads the script and retries once.
 - They use **one Redis key** per (rule, identity, algorithm).
 - They take the time from **Redis `TIME`**, so every limiter node shares one clock. The simulator alone may pass in its own `now` (see §11.5).
-- They return the same **4 values**: `{ allowed (0|1), remaining, retry_after_ms, reset_after_ms }`.
+- They return the same **5 values**: `{ allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }`. `now_ms` is the time the script used, so Java computes `resetAt` from Redis' clock, not its own.
+- The bucket and sliding-window scripts compare with a tolerance of 10⁻⁶ units (`EPS`), so floating-point noise can't reject a request that exactly fits. Without it, a caller who waits exactly `retryAfterMs` could still be blocked. The property tests found this.
 - They set a **TTL** on every key so idle identities don't use memory forever.
 
 ### 9.1 How rule fields map to algorithm parameters
@@ -544,9 +545,11 @@ A rule always has `limit_count` and `window_seconds`. `burst` is optional.
 Build it first so you can **demonstrate** this flaw, then show the sliding window fixing it.
 
 ```lua
--- fixed_window.lua
+-- fixed_window.lua  (apps/limiter-service/src/main/resources/lua/)
+-- Fixed window (baseline, flawed at window edges on purpose). See docs/PRODUCT.md §9.3.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:fw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
 local window = tonumber(ARGV[2])
 local cost   = tonumber(ARGV[3])
@@ -572,7 +575,7 @@ end
 
 redis.call('HSET', KEYS[1], 'win', win, 'count', count)
 redis.call('PEXPIRE', KEYS[1], window * 2)
-return { allowed, limit - count, retry_ms, reset_ms }
+return { allowed, limit - count, retry_ms, reset_ms, now }
 ```
 
 ### 9.4 Sliding window counter (recommended default)
@@ -584,9 +587,11 @@ return { allowed, limit - count, retry_ms, reset_ms }
 The estimate assumes the previous window's requests were spread evenly. In practice that is accurate enough, and it uses only three numbers per key.
 
 ```lua
--- sliding_window.lua
+-- sliding_window.lua  (apps/limiter-service/src/main/resources/lua/)
+-- Sliding window counter (recommended default). See docs/PRODUCT.md §9.4.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:sw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
 local window = tonumber(ARGV[2])
 local cost   = tonumber(ARGV[3])
@@ -595,6 +600,9 @@ if now == 0 then
   local t = redis.call('TIME')
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
+
+-- Float tolerance: sums like 0.1 + 0.2 must not reject a request that exactly fits.
+local EPS = 0.000001
 
 local w    = math.floor(now / window)
 local data = redis.call('HMGET', KEYS[1], 'win', 'cur', 'prev')
@@ -610,13 +618,13 @@ elseif w > win + 1 then       -- idle for 2+ windows
   prev, cur = 0, 0
 end
 
-local into     = now - w * window                  -- ms into current window
-local weight   = 1 - (into / window)               -- share of prev window still in range
+local into     = now - w * window
+local weight   = 1 - (into / window)
 local estimate = cur + prev * weight
 local reset_ms = window - into
 
 local allowed, retry_ms = 0, 0
-if estimate + cost <= limit then
+if estimate + cost <= limit + EPS then
   cur = cur + cost
   estimate = estimate + cost
   allowed = 1
@@ -625,15 +633,14 @@ else
   if room < 0 or prev == 0 then
     retry_ms = reset_ms                            -- lower bound: wait for next window
   else
-    -- wait until prev × (1 − t/window) ≤ room
-    local t_needed = (1 - room / prev) * window
+    local t_needed = (1 - room / prev) * window    -- when prev * (1 - t/window) <= room
     retry_ms = math.max(1, math.ceil(t_needed - into))
   end
 end
 
 redis.call('HSET', KEYS[1], 'win', w, 'cur', cur, 'prev', prev)
 redis.call('PEXPIRE', KEYS[1], window * 2)
-return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms }
+return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms, now }
 ```
 
 ### 9.5 Token bucket
@@ -645,9 +652,11 @@ return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms 
 **Lazy refill:** there is no timer. On each request the script works out how many tokens have accrued since the last one.
 
 ```lua
--- token_bucket.lua
+-- token_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
+-- Token bucket with lazy refill. See docs/PRODUCT.md §9.5.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:tb
 -- ARGV[1] = capacity, ARGV[2] = refill_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
 local rate     = tonumber(ARGV[2])
 local cost     = tonumber(ARGV[3])
@@ -656,6 +665,9 @@ if now == 0 then
   local t = redis.call('TIME')
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
+
+-- Float tolerance: sums like 0.1 + 0.2 must not reject a request that exactly fits.
+local EPS = 0.000001
 
 local data   = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
 local tokens = tonumber(data[1])
@@ -668,17 +680,17 @@ local elapsed = math.max(0, now - ts)
 tokens = math.min(capacity, tokens + (elapsed / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0
-if tokens >= cost then
-  tokens = tokens - cost
+if tokens + EPS >= cost then
+  tokens = math.max(0, tokens - cost)
   allowed = 1
 else
   retry_ms = math.ceil(((cost - tokens) / rate) * 1000)
 end
 
-local reset_ms = math.ceil(((capacity - tokens) / rate) * 1000)  -- time until full
+local reset_ms = math.ceil(((capacity - tokens) / rate) * 1000)
 redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', now)
 redis.call('PEXPIRE', KEYS[1], math.ceil((capacity / rate) * 1000) * 2)
-return { allowed, math.floor(tokens), retry_ms, reset_ms }
+return { allowed, math.floor(tokens), retry_ms, reset_ms, now }
 ```
 
 ### 9.6 Leaky bucket (meter variant)
@@ -688,9 +700,11 @@ return { allowed, math.floor(tokens), retry_ms, reset_ms }
 ![Leaky bucket meter](diagrams/algo-leaky-bucket.png)
 
 ```lua
--- leaky_bucket.lua
+-- leaky_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
+-- Leaky bucket, meter variant. See docs/PRODUCT.md §9.6.
 -- KEYS[1] = rl:{<ruleId>:<identity>}:lb
 -- ARGV[1] = capacity, ARGV[2] = leak_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
+-- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
 local rate     = tonumber(ARGV[2])
 local cost     = tonumber(ARGV[3])
@@ -700,6 +714,9 @@ if now == 0 then
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
 
+-- Float tolerance: sums like 0.1 + 0.2 must not reject a request that exactly fits.
+local EPS = 0.000001
+
 local data  = redis.call('HMGET', KEYS[1], 'level', 'ts')
 local level = tonumber(data[1]) or 0
 local ts    = tonumber(data[2]) or now
@@ -707,17 +724,17 @@ local ts    = tonumber(data[2]) or now
 level = math.max(0, level - ((now - ts) / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0
-if level + cost <= capacity then
-  level = level + cost
+if level + cost <= capacity + EPS then
+  level = math.min(capacity, level + cost)
   allowed = 1
 else
   retry_ms = math.ceil(((level + cost - capacity) / rate) * 1000)
 end
 
-local reset_ms = math.ceil((level / rate) * 1000)                -- time until empty
+local reset_ms = math.ceil((level / rate) * 1000)
 redis.call('HSET', KEYS[1], 'level', level, 'ts', now)
 redis.call('PEXPIRE', KEYS[1], math.ceil((capacity / rate) * 1000) * 2)
-return { allowed, math.floor(capacity - level), retry_ms, reset_ms }
+return { allowed, math.floor(capacity - level), retry_ms, reset_ms, now }
 ```
 
 > **Honest note:** in this "meter" form, the leaky bucket admits the same requests as a token bucket of the same size. Its smoothing comes from configuration: set a **small `burst`** (for example 1–5) and requests can only arrive at roughly the leak rate. A real queueing leaky bucket (where requests wait instead of being rejected) belongs in the SDK and is listed under future work.
@@ -726,15 +743,16 @@ return { allowed, math.floor(capacity - level), retry_ms, reset_ms }
 
 ```java
 public interface RateLimitAlgorithm {
-    Algorithm type();                                             // FIXED_WINDOW, SLIDING_WINDOW, TOKEN_BUCKET, LEAKY_BUCKET
-    Decision check(EffectiveLimit limit, String identity, int cost);
+    Algorithm type();                                                         // FIXED_WINDOW, SLIDING_WINDOW, TOKEN_BUCKET, LEAKY_BUCKET
+    Decision check(EffectiveLimit limit, String identity, int cost);          // production: Redis TIME
+    Decision checkAt(EffectiveLimit limit, String identity, int cost, long nowMillis); // simulator + tests only
 }
 
-public record Decision(boolean allowed, long limit, long remaining,
-                       long retryAfterMs, long resetAtEpochSeconds, long ruleVersion) {}
+public record Decision(boolean allowed, long limit, long remaining, long retryAfterMs,
+                       long resetAtEpochSeconds, long ruleVersion, boolean degraded) {}
 ```
 
-Each implementation builds its key and its ARGV, calls a shared `LuaScriptExecutor` (which handles `EVALSHA` and the `NOSCRIPT` reload), and maps the 4-value reply into a `Decision`.
+`LuaRateLimitAlgorithm` holds the shared plumbing: build the key (`RedisKeys`), call `LuaScriptExecutor` (`EVALSHA`, with a `SCRIPT LOAD` and one retry on `NOSCRIPT`), and map the 5-value reply into a `Decision`. Each of the four subclasses only supplies its two parameters (§9.1). `RateLimitAlgorithms` looks implementations up by type and preloads all scripts at startup, best-effort, so the service still starts while Redis is down. Script SHAs are computed locally, so `EVALSHA` never needs a lookup first.
 
 ---
 
@@ -1301,7 +1319,7 @@ services:
 |---|---|
 | **Race proof (Phase 1)** | Naive `GET`+`INCR`: 1,000 parallel requests at limit 100 → **more than 100** allowed (expected to fail) |
 | **Race fixed (Phase 2)** | Same test against each Lua algorithm → **exactly 100** allowed |
-| **Property: bound** (jqwik) | For any random timeline of requests, allowed count in any window ≤ theoretical bound for that algorithm |
+| **Property: bound** (jqwik) | For any random timeline of requests, allowed count in any window ≤ theoretical bound for that algorithm. Also: blocked ⇒ `retryAfterMs > 0`, and retrying after exactly `retryAfterMs` succeeds |
 | **Time travel** | Passing `now` explicitly gives deterministic results at window edges |
 | **Boundary burst** | Fixed window allows ~2× at the edge; sliding window does not |
 | **Propagation** | Two limiter instances; update a rule on one; the other uses the new limit within 1 s |
@@ -1318,7 +1336,7 @@ services:
 | Algorithm | Max allowed in any period of length `W` |
 |---|---|
 | Fixed window | `2 × limit` (across a boundary) |
-| Sliding window counter | ≈ `limit` (small estimation error; assert ≤ `limit × 1.1` for random timelines) |
+| Sliding window counter | `limit` within each fixed window, and `2 × limit` in any span of window length. The weighted estimate assumes the previous window was evenly spread. If its traffic was bunched at its end, a span can hold up to 2×. Random timelines stay close to `limit`. |
 | Token bucket | `capacity + rate × W` |
 | Leaky bucket | `capacity + rate × W` |
 
@@ -1351,14 +1369,16 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 2 — Atomic algorithms in Lua (weeks 1–2)
 
-- [ ] `LuaScriptExecutor` (load at startup, `EVALSHA`, reload on `NOSCRIPT`)
-- [ ] `fixed_window.lua` → `sliding_window.lua` → `token_bucket.lua` → `leaky_bucket.lua`
-- [ ] `RateLimitAlgorithm` interface + 4 implementations
-- [ ] Testcontainers tests per algorithm with injected `now`
-- [ ] jqwik property tests (§19.2)
-- [ ] Race test now admits exactly 100 for every algorithm
+- [x] `LuaScriptExecutor` (load at startup, `EVALSHA`, reload on `NOSCRIPT`)
+- [x] `fixed_window.lua` → `sliding_window.lua` → `token_bucket.lua` → `leaky_bucket.lua`
+- [x] `RateLimitAlgorithm` interface + 4 implementations
+- [x] Testcontainers tests per algorithm with injected `now`
+- [x] jqwik property tests (§19.2)
+- [x] Race test now admits exactly 100 for every algorithm
 
 **Done when:** all four algorithms pass unit, integration and property tests.
+
+**Result:** ✅ The same 1,000-request burst admits **exactly 100** for all four algorithms (naive limiter: 490–1,000). 50 tests in `limiter-service`, including 4 jqwik properties at 250 random timelines each. The property tests caught a real bug, where a caller waiting exactly `retryAfterMs` could still be blocked by float noise. See [design.md](design.md).
 
 ### Phase 3 — Decision API and rule management (week 2)
 
@@ -1463,7 +1483,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D1 | **Spring MVC + virtual threads + Lettuce sync API**, not WebFlux | Simple blocking code, near-reactive throughput on Java 21, far easier to debug and profile |
 | D2 | **Every algorithm uses one Redis HASH key**; window identity is stored *inside* the hash | Scripts never build key names inside Lua (that is unsafe on Redis Cluster), and the time source stays in Redis |
 | D3 | **Key format `rl:{<ruleId>:<identity>}:<algo>`** | Hash tag for cluster-readiness; algorithm suffix avoids reading the old state shape after an algorithm change |
-| D4 | **All scripts return `{allowed, remaining, retry_ms, reset_ms}`** | One mapping path in Java |
+| D4 | **All scripts return `{allowed, remaining, retry_ms, reset_ms, now_ms}`** | One mapping path in Java. `now_ms` lets `resetAt` come from Redis' clock |
 | D5 | **Optional `now` argument** in scripts, used only by the simulator and tests | Deterministic tests and a faithful simulator, while production always uses Redis `TIME` |
 | D6 | **Rule `name` is the public, immutable `ruleId`** | Human-readable in code (`ruleId: "payments-strict"`); UUID stays internal |
 | D7 | **`/v1/check` returns 200 for both allow and block** | Separates "you are limited" from "ThrottleKit failed"; the SDK maps block → 429 |
@@ -1476,6 +1496,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D14 | **SDK does not retry `/v1/check`** | A retry doubles latency on the hot path for little benefit |
 | D15 | **Spring Boot 3.5.x, not 4.x** | Matches the stack in the original guide (Boot 3 + `resilience4j-spring-boot3`). 4.x is now current and 3.5 is near or past its OSS support end (check spring.io/projects/spring-boot#support), so plan an upgrade (Jackson 3, modular starters) as a later milestone |
 | D16 | **TypeScript 5.9 and ESLint 9** | Newest versions that every tool in the repo (openapi-typescript, typescript-eslint, eslint-config-next) supports today |
+| D17 | **10⁻⁶ tolerance (`EPS`) in Lua admission checks** | Float refill maths must not block a request that exactly fits. Retrying after exactly `retryAfterMs` must succeed. The error allowed is microseconds of early admission |
 
 ---
 

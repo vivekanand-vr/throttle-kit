@@ -53,3 +53,35 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
 - **Also fixed by moving to Lua:** the naive limiter takes its window from the application's clock
   (skew between nodes) and sends `INCR` and `EXPIRE` as two commands (a crash between them leaves a key
   with no TTL). The scripts use Redis `TIME` and set the TTL in the same atomic step.
+- **Phase 2 result** (`AtomicAlgorithmsRaceTest`): the same 1,000-request burst admits **exactly 100**
+  for all four Lua algorithms, every run. In the same runs, the naive limiter admitted anywhere from
+  490 to 1,000.
+
+### Float tolerance in the Lua scripts
+
+- **Context:** The bucket and sliding-window scripts do floating-point maths (refill, drain, weighting).
+  A jqwik property, "if blocked, retrying after exactly `retryAfterMs` succeeds", failed for the token
+  bucket. `retryAfter` was 292 ms, but at +292 ms the refill came to something like 0.9999999999 tokens,
+  so the request was still rejected.
+- **Options considered:**
+  - **Round `retryAfter` up by an extra 1 ms** (`floor + 1`): fixes the symptom, but turns an exact
+    1,000 ms into 1,001 ms, which the `Retry-After` header (whole seconds) then reports as 2 s.
+  - **Integer arithmetic** (store tokens × 10⁶): exact, but makes every script harder to read and
+    still needs rounding on refill.
+  - **Compare with a tolerance:** admit when `tokens + EPS ≥ cost` (and the equivalents), `EPS = 10⁻⁶`.
+- **Chosen:** the tolerance. `retryAfter` stays the exact ceiling, so the header stays honest, and
+  rounding can no longer block a request that fits.
+- **Consequences:** a request can be admitted up to 10⁻⁶ of a unit early, which is microseconds of time.
+  The property tests' bucket bound allows for it (`+ 1e-5`). The fixed window uses whole numbers only,
+  so it needs no tolerance.
+
+### Redis command timeout vs. bursts on one connection
+
+- **Context:** The first run of the 1,000-request burst against the Lua scripts failed with
+  `Redis command timed out`. All 1,000 `EVALSHA` calls were queued at once on Lettuce's single shared
+  connection, and the ones at the back waited longer than the configured 200 ms, especially while the JVM
+  was still cold.
+- **Decision for now:** the algorithm test slice uses a 5 s timeout, because it tests atomicity, not latency.
+- **Follow-up:** this is the failure mode Phase 4 deals with: the 50 ms Resilience4j timeout, a bulkhead
+  to cap concurrent Redis calls, and the per-rule failure policy. Phase 8 measures whether a single
+  pipelined connection is enough, or whether a small connection pool lowers p99 under bursts.
