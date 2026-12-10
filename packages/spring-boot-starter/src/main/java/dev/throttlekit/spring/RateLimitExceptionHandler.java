@@ -1,28 +1,42 @@
 package dev.throttlekit.spring;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Maps {@link RateLimitExceededException} to a 429 with standard headers. */
+/**
+ * Default responses: 429 for a blocked call (with {@code Retry-After}), 503 when ThrottleKit is unavailable
+ * and fail-closed. Same JSON as the Node SDK. Runs before the application's own advice, so a catch-all
+ * {@code @ExceptionHandler(Exception.class)} doesn't turn a 429 into a 500. To change the responses, define
+ * your own bean of this type.
+ */
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class RateLimitExceptionHandler {
 
     @ExceptionHandler(RateLimitExceededException.class)
-    public ResponseEntity<Map<String, Object>> handle(RateLimitExceededException ex) {
-        CheckResult r = ex.result();
-        long retryAfterSeconds = (long) Math.ceil(r.retryAfterMs() / 1000.0);
+    public ResponseEntity<Map<String, Object>> rateLimited(RateLimitExceededException e) {
+        long retryAfter = e.decision().retryAfterSeconds();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "rate_limited");
+        body.put("message", e.getMessage());
+        body.put("retryAfterSeconds", retryAfter);
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                .header("X-RateLimit-Limit", String.valueOf(r.limit()))
-                .header("X-RateLimit-Remaining", String.valueOf(r.remaining()))
-                .header("X-RateLimit-Reset", String.valueOf(r.resetAt()))
-                .header("Retry-After", String.valueOf(retryAfterSeconds))
-                .body(Map.of(
-                        "error", "rate_limited",
-                        "message", ex.getMessage(),
-                        "retryAfterSeconds", retryAfterSeconds));
+                .header("Retry-After", String.valueOf(retryAfter))
+                .body(body);
+    }
+
+    @ExceptionHandler(ThrottleKitUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> unavailable(ThrottleKitUnavailableException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "limiter_unavailable");
+        body.put("message", "Rate limiting is temporarily unavailable. Try again shortly.");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "1").body(body);
     }
 }

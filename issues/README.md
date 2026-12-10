@@ -12,7 +12,7 @@ issue and paste the body. Delete the file (or move it to `issues/done/`) once th
 | 009 | [Docker images have never been built or run](009-docker-images-never-built.md) | Chore | Medium |
 | 014 | [Upgrade from Spring Boot 3.5 to 4.x](014-upgrade-to-spring-boot-4.md) | Chore | Medium |
 | 015 | [Enable the CI workflow](015-enable-ci-workflow.md) | Chore | Medium |
-| 016 | [VS Code compiles with JDK 17 into Maven's `target/classes`](016-ide-compiles-with-jdk-17-into-target.md) | Developer setup | Medium |
+| 016 | [VS Code compiles with JDK 17 into Maven's `target/classes`](016-ide-compiles-with-jdk-17-into-target.md) | Developer setup | **High** |
 | 004 | [Unknown ruleIds can fill the rule cache](004-unknown-rule-ids-can-fill-the-rule-cache.md) | Robustness | Low |
 | 005 | [Deleting and re-creating a rule reuses the old counters](005-recreated-rule-reuses-old-counters.md) | Bug | Low |
 | 006 | [Filtering the audit log by rule can't use an index](006-audit-filter-cannot-use-index.md) | Performance | Low |
@@ -43,3 +43,5 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 4 | `@SpringBootTest` with `server.port=0` and `management.server.port=0` serves no separate management port; metrics export is also off in tests | Real free port + `@AutoConfigureObservability` in `RedisChaosTest` |
 | 5 | Generated contract types made request fields with a default (`cost`, `enabled`) required | `openapi-typescript --default-non-nullable false` |
 | 5 | Node SDK claimed Node ≥ 20 but undici 8 needs ≥ 22.19 | `engines.node` raised to `>=22.19` (D21) |
+| 6 | Starter reported a body-read timeout as "200 without a decision" (Spring applies the read timeout to the body and closes the stream) | Read the raw body in `exchange()`; I/O failure at/after the timeout = `TIMEOUT` |
+| 6 | First protected request after each app start timed out on a cold JVM (~100 ms) and failed open | Warm-up request in an early `SmartLifecycle` phase, before the web server starts |

@@ -175,3 +175,22 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   - No retries, no in-process caching of decisions.
 - **Consequences:** with fail-open, a misconfigured rule name means no rate limiting until someone reads
   the warning. That's the documented trade; teams that prefer the opposite set `onError: "fail-closed"`.
+
+### Spring Boot starter: same semantics as the Node SDK, plus a warm-up
+
+- **Context:** Apps in different languages calling the same ThrottleKit should behave the same, so
+  operators can reason about one set of rules: what's an error, what fails open, how identities map to buckets.
+- **Chosen:** the starter mirrors the Node SDK exactly: the same error kinds, `rule_disabled` = allow,
+  `on-error` covering both "unreachable" and "answering with an error", and the same `h:<sha256>` identity
+  hashing (checked byte-for-byte, including Unicode). Its 429/503 advice runs at highest precedence so an app's
+  catch-all `@ExceptionHandler(Exception.class)` can't turn a 429 into a 500.
+- **Found during the end-to-end test, fixed:**
+  - Spring's JDK `HttpClient` integration applies the read timeout to the *body* as well, closing the stream
+    when it fires. The first version swallowed that I/O error as "not JSON" and reported a timeout as an
+    invalid response. Now the raw body is read inside `exchange()`, and an I/O failure at or past the
+    timeout is classified as `TIMEOUT`.
+  - On a freshly started JVM the first call took ~100 ms (class loading, new connection), so the first
+    protected request after every restart failed open. The starter now sends one throwaway check during
+    startup in an early `SmartLifecycle` phase, *before* the embedded web server starts, so no request can
+    arrive cold. That costs ~100 ms of startup time.
+- **Not done here:** the limiter's own cold start (issue 017) is a separate, server-side problem.

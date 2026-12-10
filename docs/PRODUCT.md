@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 5 done (Node SDK + Express middleware, verified against the real service). Next: Phase 6, Spring Boot starter |
+| **Status** | Phase 6 done (Spring Boot starter, verified in a separate app against the real service). Next: Phase 7, metrics pipeline and dashboard |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -1064,10 +1064,14 @@ pnpm add @yourscope/throttlekit-node
 
 ### 12.3 Spring Boot Starter — `throttlekit-spring-boot-starter`
 
-**Dependency**
+**Dependency** (Maven)
 
-```kotlin
-implementation("dev.throttlekit:throttlekit-spring-boot-starter:0.1.0")
+```xml
+<dependency>
+    <groupId>dev.throttlekit</groupId>
+    <artifactId>throttlekit-spring-boot-starter</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
 ```
 
 **Config (`application.yml`)**
@@ -1075,25 +1079,59 @@ implementation("dev.throttlekit:throttlekit-spring-boot-starter:0.1.0")
 ```yaml
 throttlekit:
   base-url: http://localhost:8080
-  api-key: ${THROTTLEKIT_KEY}
-  on-error: fail-open        # fail-open | fail-closed
+  api-key: ${THROTTLEKIT_KEY}     # required; CHECK scope
+  on-error: fail-open             # fail-open | fail-closed
   timeout: 50ms
 ```
+
+| Property | Default | Purpose |
+|---|---|---|
+| `throttlekit.enabled` | `true` | Turn the starter off without removing it |
+| `throttlekit.base-url` | `http://localhost:8080` | ThrottleKit URL (a path prefix is kept) |
+| `throttlekit.api-key` | — | Service key with `CHECK` scope. **Startup fails without it**, with a message saying how to fix it |
+| `throttlekit.on-error` | `fail-open` | When ThrottleKit can't decide |
+| `throttlekit.timeout` | `50ms` | Per-check timeout |
+| `throttlekit.connect-timeout` | `1s` | TCP connect timeout |
+| `throttlekit.headers` | `true` | Set `X-RateLimit-*` headers |
+| `throttlekit.warm-up` | `true` | Warm the client up during startup, before the web server accepts requests (see below) |
 
 **Usage**
 
 ```java
-@RateLimit(rule = "payments-strict",
-           key  = "#request.getHeader('X-Api-Key')",
-           cost = 1)
+@RateLimit(rule = "payments-strict", key = "#request.getHeader('X-Api-Key')")
+@PostMapping("/payments")
+public Payment pay(@RequestBody PaymentRequest body) { ... }
+
+@RateLimit(rule = "exports", key = "#customerId", cost = 5, tier = "#request.getHeader('X-Plan')")
+@GetMapping("/customers/{customerId}/export")
+public Export export(@PathVariable String customerId) { ... }
 ```
+
+- `key` and `tier` are SpEL. Method parameters are available by name, and `#request` is **always** the current `HttpServletRequest`, even if the method doesn't take it. An empty `key` means the client's IP. A null or empty result shares the bucket `"unknown"`.
+- `@RateLimit` can go on a **controller class** to cover every handler; a method-level annotation wins.
+- The decision is on the request as attribute `throttlekit.decision` (`RateLimitAspect.DECISION_ATTRIBUTE`).
+
+**Behaviour** (the same as the Node SDK, §12.2)
+
+| Situation | Response |
+|---|---|
+| Allowed | Handler runs; `X-RateLimit-*` headers set |
+| Blocked | `429` + `Retry-After`, JSON `{ error: "rate_limited", message, retryAfterSeconds }` |
+| Rule disabled in ThrottleKit | Handler runs |
+| ThrottleKit unreachable, slow, or answering with an error | `on-error`: fail-open runs the handler; fail-closed answers `503` + `Retry-After: 1`. The cause goes to the `ThrottleKitErrorListener` (default: WARN log at most every 10 s) |
+| Broken SpEL expression | An application bug: the request fails, ThrottleKit isn't called |
+
+- Identities ThrottleKit wouldn't accept are sent as `h:<sha256>`, **byte-for-byte the same as the Node SDK** (checked), so one person maps to one bucket whichever SDK an app uses.
+- The 429/503 handler runs **before** the application's own `@ControllerAdvice`, so a catch-all `@ExceptionHandler(Exception.class)` can't turn a 429 into a 500.
+- **Warm-up:** on a freshly started JVM the first call to ThrottleKit takes ~100 ms (class loading, new connection), which exceeds the 50 ms timeout, so the first protected request would go through unlimited. During startup, *before* the web server starts, the starter sends one throwaway check (`{}`, which ThrottleKit answers with 400 and doesn't count). Measured: the first request sent the instant Tomcat started got a real decision on 3 of 3 cold starts.
 
 **How it works**
 
 - `ThrottleKitAutoConfiguration` is registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
-- It creates a `ThrottleKitClient` (Spring `RestClient` on the JDK `HttpClient`) and a `RateLimitAspect`.
-- The `@Around` aspect evaluates the SpEL `key` against the method's arguments, calls `/v1/check`, adds headers to the current `HttpServletResponse` and throws `RateLimitExceededException` when blocked. A bundled `@ControllerAdvice` maps that exception to a 429.
-- To use argument names in SpEL (`#request`), compile with `-parameters` (`spring-boot-starter-parent` does this by default).
+- Beans, each replaceable by defining your own: `ThrottleKitClient` (`RestClient` on the JDK `HttpClient`, HTTP/1.1 keep-alive, no retries), `RateLimitAspect`, `ThrottleKitErrorListener`, `RateLimitExceptionHandler`.
+- To use argument names in SpEL (`#customerId`), compile with `-parameters` (`spring-boot-starter-parent` does this by default).
+
+**Publishing:** `./mvnw -pl packages/spring-boot-starter -am install` puts it in Maven Local. For GitHub Packages, add a `distributionManagement` repository `https://maven.pkg.github.com/<owner>/<repo>` and a token with `write:packages` in `~/.m2/settings.xml`, then `./mvnw -pl packages/spring-boot-starter -am deploy`.
 
 ---
 
@@ -1444,13 +1482,15 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 6 — Spring Boot starter (week 3)
 
-- [ ] `@RateLimit`, `RateLimitAspect` with SpEL, `ThrottleKitProperties`
-- [ ] Auto-configuration + `AutoConfiguration.imports`
-- [ ] `@ControllerAdvice` → 429
-- [ ] `examples/spring-demo`
-- [ ] Publish to Maven Local, then GitHub Packages
+- [x] `@RateLimit`, `RateLimitAspect` with SpEL, `ThrottleKitProperties`
+- [x] Auto-configuration + `AutoConfiguration.imports`
+- [x] `@ControllerAdvice` → 429
+- [x] `examples/spring-demo`
+- [x] Publish to Maven Local, then GitHub Packages *(Maven Local done; GitHub Packages needs your token: steps in §12.3)*
 
 **Done when:** a second Spring app is protected with **only a dependency and an annotation**.
+
+**Result:** ✅ A new Spring Boot project outside the monorepo, with the starter from Maven Local as its only extra dependency and one `@RateLimit` on its controller, ran against the **real** limiter: 5 requests allowed, then `429` with `Retry-After`; another caller unaffected. 23 starter tests (MVC integration tests against a mock ThrottleKit, auto-configuration tests). Identity hashing is byte-for-byte the same as the Node SDK (checked with ASCII and Unicode input). Found along the way: a body-read timeout was mislabelled as an invalid response, and the first request after each app start timed out on a cold JVM. Both are fixed (classification fix, warm-up before the web server starts).
 
 ### Phase 7 — Metrics pipeline and dashboard (week 4)
 
@@ -1530,6 +1570,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D19 | **Lettuce rejects commands while disconnected** | Queued commands would make each check wait out the timeout, then replay stale checks on reconnect |
 | D20 | **Pub/sub subscribes after startup, with retries** | A Spring-managed listener container fails startup when Redis is down, although the data plane works without Redis |
 | D21 | **Node SDK requires Node.js 22.19+** | undici 8 needs it, and Node 20 is end-of-life (April 2026) |
+| D22 | **Starter warms its client up before the web server starts** | The first call on a cold JVM took ~100 ms, over the 50 ms timeout, so every app restart let the first protected request through unlimited |
 
 ---
 

@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 5 done: the Node SDK (`ThrottleKitClient` + Express `throttle()` middleware) works with one install and one middleware, verified against the real service. Next: Phase 6, Spring Boot starter. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 6 done: the Spring Boot starter protects a separate app with one dependency and one `@RateLimit`, verified against the real service (and the Node SDK from Phase 5 behaves the same). Next: Phase 7, metrics pipeline and dashboard. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 

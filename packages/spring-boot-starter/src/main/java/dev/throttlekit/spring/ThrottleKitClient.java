@@ -1,9 +1,17 @@
 package dev.throttlekit.spring;
 
-import java.util.Map;
-
-/** Calls POST /v1/check on the limiter service. */
+/** Calls POST /v1/check. Provide your own bean of this type to replace the default. */
 public interface ThrottleKitClient {
 
-    CheckResult check(String ruleId, String identity, int cost, Map<String, String> attributes);
+    /**
+     * @throws ThrottleKitException when no decision could be made (timeout, network, error status)
+     */
+    Decision check(CheckRequest request);
+
+    /**
+     * Opens a connection and exercises the client's code paths before real traffic arrives, so the first
+     * protected request doesn't time out on a cold JVM. Must not throw. Default: nothing.
+     */
+    default void warmUp() {
+    }
 }

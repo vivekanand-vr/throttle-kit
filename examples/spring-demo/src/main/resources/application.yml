@@ -4,5 +4,5 @@ server:
 throttlekit:
   base-url: ${THROTTLEKIT_URL:http://localhost:8080}
   api-key: ${THROTTLEKIT_KEY:tk_dev_check_change_me}
-  on-error: fail-open
+  on-error: fail-open     # fail-open | fail-closed: when ThrottleKit itself can't decide
   timeout: 50ms

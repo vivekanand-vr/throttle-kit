@@ -1,6 +1,6 @@
 # VS Code compiles with JDK 17 into Maven's `target/classes`
 
-**Type:** Developer setup · **Severity:** Medium · **Area:** local environment, `.vscode/settings.json`
+**Type:** Developer setup · **Severity:** High · **Area:** local environment, `.vscode/settings.json`
 **Labels:** `chore`, `dx`
 
 ## What's wrong
@@ -12,6 +12,13 @@ Because that file is **newer than the source**, Maven's incremental build skips 
 
 In Phase 4 this hid a real compile error (`RedisMessageListenerContainer.setAutoStartup` doesn't exist):
 Maven reported a clean compile, and tests failed with a confusing context-startup error instead.
+
+**It happened again in Phase 6:** a full `mvn verify` spent **32 minutes** in one test class
+(`FailClosedIntegrationTest`, normally 6–9 s). Straight after, that module's test classes failed with
+`NoClassDefFoundError: MockThrottleKit` (no package name: not javac output), meaning VS Code had rewritten
+`target/test-classes`. From freshly compiled classes the module took 31 s, four runs in a row. The test HTTP
+client now has a 10 s timeout, so a hang like this fails fast instead of stalling the build, but the cause
+remains until VS Code stops writing into Maven's output.
 
 ## Suggested fix
 
