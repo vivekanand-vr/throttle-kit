@@ -2,13 +2,16 @@ package dev.throttlekit.limiter.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +30,11 @@ class RuleCacheTest {
     private final RuleRepository repository = mock(RuleRepository.class);
 
     private RuleCache cache(Duration ttl) {
+        when(repository.findAllNames()).thenReturn(List.of("api"));
+        return cacheWithoutStubbingNames(ttl);
+    }
+
+    private RuleCache cacheWithoutStubbingNames(Duration ttl) {
         ThrottleKitProperties properties = new ThrottleKitProperties(
                 new ThrottleKitProperties.Redis(Duration.ofMillis(50)),
                 new ThrottleKitProperties.Rules(ttl, Duration.ofHours(1)),
@@ -70,17 +78,68 @@ class RuleCacheTest {
     }
 
     @Test
-    @DisplayName("unknown names are cached as empty until a create message arrives")
-    void negativeCaching() {
-        when(repository.findByName("new")).thenReturn(Optional.empty()).thenReturn(Optional.of(rule(1, 5)));
+    @DisplayName("issue 004: 10,000 distinct unknown names cost no Postgres query per name")
+    void unknownNamesAreAnsweredFromTheNameSet() {
         RuleCache cache = cache(Duration.ofMinutes(1));
 
-        assertThat(cache.get("new")).isEmpty();
-        assertThat(cache.get("new")).isEmpty();
-        verify(repository, times(1)).findByName("new");
+        for (int i = 0; i < 10_000; i++) {
+            assertThat(cache.get("made-up-" + i)).isEmpty();
+        }
 
+        verify(repository, never()).findByName(anyString());
+        verify(repository, times(1)).findAllNames();
+    }
+
+    @Test
+    @DisplayName("a rule created later is found as soon as its change message has been handled")
+    void createdRuleBecomesVisible() {
+        when(repository.findAllNames()).thenReturn(List.of()).thenReturn(List.of("new"));
+        when(repository.findByName("new")).thenReturn(Optional.of(rule(1, 5)));
+        RuleCache cache = cacheWithoutStubbingNames(Duration.ofMinutes(1));
+
+        assertThat(cache.get("new")).isEmpty();
         cache.onRuleChanged("new", 1, false);
-        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(cache.get("new")).isPresent());
+
+        assertThat(cache.get("new")).isPresent(); // no waiting: the name set is reloaded synchronously
+    }
+
+    @Test
+    @DisplayName("a deleted rule is no longer found as soon as its change message has been handled")
+    void deletedRuleDisappears() {
+        when(repository.findAllNames()).thenReturn(List.of("api")).thenReturn(List.of());
+        when(repository.findByName("api")).thenReturn(Optional.of(rule(1, 10)));
+        RuleCache cache = cacheWithoutStubbingNames(Duration.ofMinutes(1));
+        assertThat(cache.get("api")).isPresent();
+
+        cache.onRuleChanged("api", 2, true);
+
+        assertThat(cache.get("api")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a rule deleted and created again (same name, same version number) is never served from the old copy")
+    void recreatedRuleReplacesTheDeletedOne() {
+        when(repository.findAllNames()).thenReturn(List.of("api"));
+        when(repository.findByName("api")).thenReturn(Optional.of(rule(1, 10))).thenReturn(Optional.of(rule(1, 99)));
+        RuleCache cache = cacheWithoutStubbingNames(Duration.ofMinutes(1));
+        assertThat(cache.get("api").orElseThrow().limitCount()).isEqualTo(10);
+
+        cache.onRuleChanged("api", 2, true);   // deleted
+        cache.onRuleChanged("api", 1, false);  // created again: version 1 once more
+
+        assertThat(cache.get("api").orElseThrow().limitCount()).as("no waiting for a background refresh").isEqualTo(99);
+    }
+
+    @Test
+    @DisplayName("if the name set can't be loaded (Postgres down at startup), it falls back to one lookup per name")
+    void fallsBackWhenNamesCannotBeLoaded() {
+        when(repository.findAllNames()).thenThrow(new DataAccessResourceFailureException("postgres down"));
+        when(repository.findByName("api")).thenReturn(Optional.of(rule(1, 10)));
+        when(repository.findByName("nope")).thenReturn(Optional.empty());
+        RuleCache cache = cacheWithoutStubbingNames(Duration.ofMinutes(1));
+
+        assertThat(cache.get("api")).isPresent();
+        assertThat(cache.get("nope")).isEmpty();
     }
 
     @Test

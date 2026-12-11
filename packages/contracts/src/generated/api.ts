@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Make a rate limit decision
-         * @description Returns 200 for both allowed and blocked decisions. Requires a CHECK-scope key.
+         * @description Returns 200 for both allowed and blocked decisions. Requires a CHECK-scope key. 400 `cost_exceeds_limit` means the request can never be admitted (its cost is more than the rule's limit or burst for this identity): retrying won't help.
          */
         post: operations["check"];
         delete?: never;
@@ -264,6 +264,7 @@ export interface components {
         Error: {
             /**
              * @example invalid_request
+             * @example cost_exceeds_limit
              * @example unauthorized
              * @example forbidden
              * @example rule_not_found
@@ -272,6 +273,7 @@ export interface components {
              * @example version_mismatch
              * @example key_not_found
              * @example key_already_revoked
+             * @example payload_too_large
              * @example service_unavailable
              */
             error: string;
@@ -329,6 +331,7 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -378,6 +381,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
         };
     };
     getRule: {
@@ -435,6 +439,7 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             412: components["responses"]["Error"];
+            413: components["responses"]["Error"];
         };
     };
     deleteRule: {

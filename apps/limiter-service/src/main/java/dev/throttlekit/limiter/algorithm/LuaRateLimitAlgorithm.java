@@ -68,7 +68,7 @@ public abstract class LuaRateLimitAlgorithm implements RateLimitAlgorithm {
     }
 
     private Decision run(EffectiveLimit limit, String identity, int cost, long nowMillis) {
-        return run(RedisKeys.rateLimitKey(limit.ruleId(), identity, type), limit, cost, nowMillis);
+        return run(RedisKeys.rateLimitKey(limit.keyScope(), identity, type), limit, cost, nowMillis);
     }
 
     private Decision run(String key, EffectiveLimit limit, int cost, long nowMillis) {

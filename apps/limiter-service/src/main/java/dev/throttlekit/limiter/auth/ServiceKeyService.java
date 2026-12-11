@@ -3,30 +3,22 @@ package dev.throttlekit.limiter.auth;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.throttlekit.limiter.error.ApiException;
-import dev.throttlekit.limiter.messaging.Channels;
 
 /** Creates, lists and revokes service keys. */
 @Service
 public class ServiceKeyService {
 
-    private static final Logger log = LoggerFactory.getLogger(ServiceKeyService.class);
-
     private final ServiceKeyRepository repository;
-    private final ServiceKeyAuthenticator authenticator;
-    private final StringRedisTemplate redis;
+    private final ApplicationEventPublisher events;
 
-    public ServiceKeyService(ServiceKeyRepository repository, ServiceKeyAuthenticator authenticator,
-                             StringRedisTemplate redis) {
+    public ServiceKeyService(ServiceKeyRepository repository, ApplicationEventPublisher events) {
         this.repository = repository;
-        this.authenticator = authenticator;
-        this.redis = redis;
+        this.events = events;
     }
 
     /** The only time the full secret is available. */
@@ -49,13 +41,8 @@ public class ServiceKeyService {
         String hash = repository.revoke(id).orElseThrow(() -> repository.exists(id)
                 ? ApiException.conflict("key_already_revoked", "Key " + id + " is already revoked")
                 : ApiException.notFound("key_not_found", "No key with id " + id));
-        authenticator.evict(hash);
-        try {
-            redis.convertAndSend(Channels.KEYS_REVOKED, "{\"keyHash\":\"" + hash + "\"}");
-        } catch (RuntimeException e) {
-            log.warn("Could not publish {} ({}); other nodes drop the key when their cache expires",
-                    Channels.KEYS_REVOKED, e.getMessage());
-        }
+        // Evicting and announcing happen in KeyRevocationBroadcaster, after the commit (issue 002).
+        events.publishEvent(new KeyRevokedEvent(hash));
     }
 
     /**

@@ -1,0 +1,14 @@
+# Used by `pnpm stack:up` (docker-compose.apps.yml replaces the mounted config): the limiter and the aggregator
+# run in Docker too, so they are reached by service name. See prometheus.yml for the host-based setup.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: limiter-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["limiter:8081"]
+
+  - job_name: aggregator
+    static_configs:
+      - targets: ["aggregator:8090"]

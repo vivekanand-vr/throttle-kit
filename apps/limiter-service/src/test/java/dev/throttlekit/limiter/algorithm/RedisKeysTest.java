@@ -19,6 +19,15 @@ class RedisKeysTest {
     }
 
     @Test
+    @DisplayName("a rule UUID works as the rule part: that is what production keys use (issue 005)")
+    void acceptsRuleUuids() {
+        String uuid = java.util.UUID.randomUUID().toString();
+
+        assertThat(RedisKeys.rateLimitKey(uuid, "key_8f2a91", Algorithm.SLIDING_WINDOW))
+                .isEqualTo("rl:{" + uuid + ":key_8f2a91}:sw");
+    }
+
+    @Test
     @DisplayName("IPv4, IPv6 and e-mail-like identities are accepted")
     void acceptsCommonIdentities() {
         assertThat(RedisKeys.rateLimitKey("r", "203.0.113.9", Algorithm.FIXED_WINDOW)).endsWith(":fw");

@@ -5,6 +5,8 @@ export interface Config {
   consumerGroup: string;
   consumerName: string;
   retentionMinutes: number;
+  /** If set, /stats/* and /stream need "Authorization: Bearer <token>". Empty: open (trusted network only). */
+  authToken: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -16,6 +18,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Stable by default, so a restarted aggregator re-reads its own pending entries.
     consumerName: env.CONSUMER_NAME ?? env.HOSTNAME ?? "aggregator-1",
     retentionMinutes: Number(env.RETENTION_MINUTES ?? 15),
+    authToken: env.AGGREGATOR_TOKEN ?? "",
   };
 }
 

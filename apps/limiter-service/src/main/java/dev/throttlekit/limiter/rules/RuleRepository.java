@@ -42,6 +42,11 @@ public class RuleRepository {
         return rows.stream().map(r -> r.toRule(overrides.getOrDefault(r.id(), List.of()))).toList();
     }
 
+    /** Just the names, for answering "no such rule" without a query per unknown name (issue 004). */
+    public List<String> findAllNames() {
+        return jdbc.sql("SELECT name FROM rate_rule").query(String.class).list();
+    }
+
     public Optional<Rule> findByName(String name) {
         return jdbc.sql("SELECT " + RULE_COLUMNS + " FROM rate_rule WHERE name = :name")
                 .param("name", name)

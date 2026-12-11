@@ -10,7 +10,10 @@ export async function GET(request: Request) {
     const upstream = await fetch(`${env.aggregatorUrl}/stream`, {
       cache: "no-store",
       signal: request.signal,
-      headers: { accept: "text/event-stream" },
+      headers: {
+        accept: "text/event-stream",
+        ...(env.aggregatorToken ? { authorization: `Bearer ${env.aggregatorToken}` } : {}),
+      },
     });
     if (!upstream.ok || !upstream.body) {
       return new Response("aggregator stream unavailable", { status: 503 });

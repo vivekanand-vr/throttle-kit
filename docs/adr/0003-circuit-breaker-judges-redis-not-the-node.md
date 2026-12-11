@@ -38,7 +38,10 @@ The breaker only records what Redis does:
   at 15k checks/s, 5% are degraded instead of 81%; a fresh node degrades 1-5 checks instead of ~10,000.
 - A real outage still opens the circuit, a little later: 3-5 s after Redis stops answering instead of
   within a few dozen calls. Until then each check waits up to 50 ms for its timeout and then uses the
-  failure policy, so callers still get an answer. Recovery is unchanged (~4 s after Redis is back).
+  failure policy, so callers still get an answer. The circuit closes ~4 s after Redis is back. With
+  `docker pause` it then opened once more: the paused Redis still had the commands sent during the pause
+  waiting on its socket, and answering that backlog made half the next ~2,800 calls time out. A crashed
+  Redis drops its connections, so it has no such backlog.
 - During a short stall callers wait out the 50 ms timeout instead of failing fast: p99 rose from ~8 ms to
   ~110 ms in the 1 s stall test. That is the price of not degrading 5 s of traffic.
 - Every state change is logged with the failure rate and call counts, so "the circuit opened" always says why.

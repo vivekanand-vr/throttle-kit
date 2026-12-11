@@ -1,4 +1,5 @@
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { parseDuration } from "../config.js";
 import type { ConsumerStatus } from "../consumer/decision-consumer.js";
 import type { StatsStore } from "../stats/stats-store.js";
@@ -9,13 +10,18 @@ export interface ServerDeps {
   /** Entries not yet delivered to the group (XINFO GROUPS "lag"), refreshed in the background. */
   lag: () => number | null;
   tickIntervalMs?: number;
+  /** If set, /stats/* and /stream need "Authorization: Bearer <token>" (issue 019). /health and /metrics stay open. */
+  authToken?: string;
 }
 
 const DEFAULT_WINDOW = 15 * 60;
 
 /**
  * HTTP API (docs/PRODUCT.md §11.4): stats for the dashboard, a live SSE feed, and Prometheus metrics.
- * No auth: it's meant to sit on the internal network behind the dashboard's server-side proxy.
+ * It's meant to sit on the internal network behind the dashboard's server-side proxy. With AGGREGATOR_TOKEN
+ * set, the endpoints that show rule names and identities also need that token, so it is safe even where
+ * nothing else keeps other clients out. /health and /metrics (counters and lag only) stay open for probes
+ * and Prometheus.
  */
 export function buildServer(deps: ServerDeps): Server {
   const streams = new Set<ServerResponse>();
@@ -33,6 +39,10 @@ export function buildServer(deps: ServerDeps): Server {
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method !== "GET") return sendJson(res, 405, { error: "method_not_allowed", message: "GET only" });
+    if (deps.authToken && isProtected(url.pathname) && !hasToken(req, deps.authToken)) {
+      res.setHeader("www-authenticate", "Bearer");
+      return sendJson(res, 401, { error: "unauthorized", message: "Send the aggregator token as 'Authorization: Bearer <token>'" });
+    }
 
     switch (url.pathname) {
       case "/health": {
@@ -82,6 +92,18 @@ export function buildServer(deps: ServerDeps): Server {
     streams.clear();
   });
   return server;
+}
+
+function isProtected(pathname: string): boolean {
+  return pathname.startsWith("/stats/") || pathname === "/stream";
+}
+
+function hasToken(req: IncomingMessage, token: string): boolean {
+  const header = req.headers.authorization ?? "";
+  if (!header.startsWith("Bearer ")) return false;
+  const given = Buffer.from(header.slice("Bearer ".length).trim());
+  const expected = Buffer.from(token);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 function metrics(deps: ServerDeps): string {

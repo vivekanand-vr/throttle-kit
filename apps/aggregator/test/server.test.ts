@@ -92,3 +92,59 @@ describe("config", () => {
     expect(parseDuration(null, 7)).toBe(7);
   });
 });
+
+describe("aggregator HTTP with AGGREGATOR_TOKEN set (issue 019)", () => {
+  const token = "s3cret-token-for-tests";
+  const protectedStore = new StatsStore(900);
+  let guarded: Server;
+  let guardedBase = "";
+
+  beforeAll(async () => {
+    protectedStore.add({ rule: "api", identity: "alice", allowed: false, remaining: 0, cost: 1, latencyUs: 900, degraded: false, node: "n", ts: Date.now() - 1_000 });
+    guarded = buildServer({
+      store: protectedStore,
+      consumerStatus: () => ({ running: true, connected: true, eventsTotal: 1, lastEventAt: Date.now(), errors: 0 }),
+      lag: () => 0,
+      tickIntervalMs: 50,
+      authToken: token,
+    });
+    await new Promise<void>((resolve) => guarded.listen(0, () => resolve()));
+    guardedBase = `http://127.0.0.1:${(guarded.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => guarded.close(() => resolve()));
+  });
+
+  it("refuses /stats/* and /stream without the token, or with a wrong one", async () => {
+    for (const path of ["/stats/summary", "/stats/timeseries", "/stats/top-throttled", "/stream"]) {
+      const none = await fetch(`${guardedBase}${path}`);
+      expect(none.status, path).toBe(401);
+      expect(none.headers.get("www-authenticate")).toBe("Bearer");
+      expect((await fetch(`${guardedBase}${path}`, { headers: { authorization: "Bearer nope" } })).status, path).toBe(401);
+      expect((await fetch(`${guardedBase}${path}`, { headers: { authorization: token } })).status, `${path} without "Bearer "`).toBe(401);
+    }
+  });
+
+  it("serves them with the right token", async () => {
+    const res = await fetch(`${guardedBase}/stats/top-throttled?limit=5`, { headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([{ identity: "alice", rule: "api", blocked: 1, share: 1 }]);
+  });
+
+  it("keeps /health and /metrics open for probes and Prometheus", async () => {
+    expect((await fetch(`${guardedBase}/health`)).status).toBe(200);
+    expect((await fetch(`${guardedBase}/metrics`)).status).toBe(200);
+  });
+
+  it("is open when no token is configured (the default)", async () => {
+    expect((await fetch(`${base}/stats/summary`)).status).toBe(200);
+  });
+});
+
+describe("config", () => {
+  it("reads AGGREGATOR_TOKEN, empty by default", () => {
+    expect(loadConfig({}).authToken).toBe("");
+    expect(loadConfig({ AGGREGATOR_TOKEN: "abc" }).authToken).toBe("abc");
+  });
+});

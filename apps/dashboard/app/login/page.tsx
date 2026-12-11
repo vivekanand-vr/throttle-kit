@@ -2,6 +2,10 @@ import { redirect } from "next/navigation";
 import { authEnabled } from "@/lib/session";
 import { LoginForm } from "./login-form";
 
+// Reads DASHBOARD_PASSWORD, which only exists at runtime. Without this, Next.js prerenders the page at build time
+// (password unset), so every production image redirected /login to / and / back to /login: a redirect loop.
+export const dynamic = "force-dynamic";
+
 export default function LoginPage() {
   if (!authEnabled()) redirect("/");
   return (

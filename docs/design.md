@@ -194,3 +194,134 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
     startup in an early `SmartLifecycle` phase, *before* the embedded web server starts, so no request can
     arrive cold. That costs ~100 ms of startup time.
 - **Not done here:** the limiter's own cold start (issue 017) is a separate, server-side problem.
+
+### Time never goes backwards for a key (issue 001)
+
+- **Context:** every script trusts `now` (Redis `TIME`) to only move forward. It can step back: failover to a
+  replica with a slower clock, an NTP correction. Measured before the fix: the token bucket admitted 10 more
+  requests at the same instant, and the fixed window admitted 15 in 700 ms at limit 5.
+- **Options considered:** (a) ignore it, Redis clocks are usually fine; (b) reject checks when the clock
+  steps back; (c) make each key's time monotonic inside the script.
+- **Chosen:** (c). A bucket uses `max(now, stored ts)`; a window older than the stored one counts as the
+  stored one. It costs a comparison, needs no extra field, and the answer is always the safe one.
+- **Why not (b):** a rate limiter that starts failing checks during a failover makes the outage worse.
+- **Consequences / what we gave up:** after a step back a key's counters pause until the clock catches up
+  (no refill, no new window), so that key under-admits for the length of the step. A clock that jumps days back
+  would freeze keys until their TTL (2 × window) expires them. The property tests now include timelines with
+  backwards steps and check the bounds against the latest time seen. (The leaky bucket was already
+  consistent: its level is linear in time, so a step back and forward cancels out. It gets the same clamp so all
+  four behave alike.)
+
+### `retryAfterMs` is the real wait, not a lower bound (issue 007)
+
+- **Context:** when the sliding window's current window alone was full, the script answered "until the next
+  window starts". But then the full window becomes `prev` with weight ~1, so the caller was blocked again.
+- **Chosen:** solve `cur × (1 − t / window) + cost ≤ limit` for `t` in the next window and add the time until
+  that window starts. The jqwik retry property ("waiting exactly `retryAfterMs` succeeds") now covers the
+  sliding window too, as for the other three algorithms.
+- **Consequences:** a full window with limit 100 and 10 s elapsed now answers 50.6 s instead of 50 s.
+
+### A cost that can never fit is a 400, not an endless 429 (issue 003)
+
+- **Context:** `cost` is 1–1000, but a rule may allow 10. A cost of 50 was blocked forever, with a finite
+  `retryAfterMs`, so a client honouring `Retry-After` retried forever.
+- **Chosen:** `DecisionService` compares `cost` with the effective limit (after overrides: the limit for the
+  window algorithms, the capacity for the buckets) before calling Redis: `400 cost_exceeds_limit`, naming the
+  maximum. In Java, so the scripts stay simple and Redis isn't called.
+- **Consequences:** an SDK treats the 400 like any error response (the rule's `onError` policy applies), which is
+  right: the caller's request is wrong, and no policy would make it fit.
+
+### Redis keys use the rule's UUID, not its name (issue 005)
+
+- **Context:** deleting a rule left its counters in Redis until their TTL (up to 2 × window). A rule created
+  again with the same name and algorithm picked them up, so identities blocked under the old rule started out
+  blocked under the new one.
+- **Options considered:** a per-rule "generation" counter; deleting the old keys on `DELETE` (needs a SCAN
+  over every identity); the UUID in the key.
+- **Chosen:** the UUID. A re-created rule has a new UUID, so it has fresh counters, with no extra state and no
+  scan. `EffectiveLimit` gained a `keyScope` for it; the simulator and the tests keep using the name.
+- **Consequences:** keys are 24 bytes longer (`rl:{<uuid>:<identity>}:<algo>`), and the first deploy of this
+  version starts every rule with fresh counters (old keys expire on their own). The key format in §10.3 and D3
+  changed.
+
+### Rule lookups: a name set instead of caching "not found" (issue 004)
+
+- **Context:** each distinct unknown `ruleId` was one Postgres query and one cache entry (max 10,000). A
+  `CHECK` key sending random ruleIds was a steady stream of queries.
+- **Chosen:** `RuleCache` keeps the set of existing rule names (one query, refreshed every `cache-ttl` and
+  reloaded on any rule-change message). A name that isn't in it is "not found" from memory. 10,000 distinct
+  unknown names now cost one query in total (`RuleCacheTest`).
+- **Consequences:** a change message invalidates the set and the next check reloads it synchronously, so a
+  check right after "create rule" never sees a stale 404. If Postgres is unreachable and the set was never
+  loaded, lookups fall back to one query per name, as before.
+
+### Key revocation is announced after commit (issue 002)
+
+- **Context:** `revoke()` evicted the key and published `keys.revoked` *inside* the transaction. A request
+  arriving before the commit reloaded the key from Postgres (not revoked yet) and cached it as valid for up to
+  60 s, on every node.
+- **Chosen:** the same pattern as rule changes: the transaction publishes a `KeyRevokedEvent`, and
+  `KeyRevocationBroadcaster` (`@TransactionalEventListener`, after commit) evicts and publishes.
+  `KeyRevocationTimingTest` sends the "other node's" request between the revoke and the commit.
+
+### The audit log filters on an expression index (issue 006)
+
+- **Context:** `GET /v1/audit?ruleId=<name>` filters on `diff ->> 'rule'` (by name, so history survives a delete),
+  which no index served.
+- **Chosen:** Flyway V2: `(diff ->> 'rule'), at DESC, id DESC`, in the query's own sort order.
+  `AuditIndexTest` checks the plan (with sequential scans disabled, because a 50-row table is always scanned).
+
+### Maven rebuilds classes from scratch (issue 016, build side)
+
+- **Context:** the IDE's Java extension, on an older JDK, writes class files into `target/classes`. They are
+  newer than the sources, so Maven kept them: once that hid a compile error, once it stalled a run for 32 minutes.
+- **Chosen:** `maven-clean-plugin` deletes `target/classes` and `target/test-classes` at `initialize`. Every build
+  is a clean build for the classes, for a few seconds of recompiling (`-Dmaven.clean.skip=true` skips it).
+  Verified by planting a corrupted class: 15 tests failed with `ClassFormatError` without it, passed with it.
+- **Not fixed:** the IDE still shows errors for Java 21 APIs until JDK 21 is installed and configured (issue 016).
+
+### Login guesses and the aggregator API (issues 018, 019)
+
+- **Dashboard login:** an in-process limiter (5 failures per client and 30 in total per 15 minutes, counting
+  guesses still in flight). ThrottleKit itself would be the neat choice, but it would make the login depend on
+  a rule existing in the service it protects. Limits: one dashboard instance, and an attacker can lock the
+  admin out for one window.
+- **Aggregator:** an optional bearer token (`AGGREGATOR_TOKEN`) on `/stats/*` and `/stream`, the endpoints that
+  show rule names and identities. `/health` and `/metrics` stay open (probes, Prometheus). The management
+  port 8081 still has no auth; both are meant to be internal, which the Compose files now enforce by publishing
+  ports on 127.0.0.1 only.
+
+### Warm the whole request path before reporting ready (issue 017)
+
+- **Context:** the first authenticated `/v1/check` after a start took 190-240 ms, against the SDK's 50 ms timeout, so
+  the first checks of every deploy failed open. Measured breakdown: the first request with a valid key cost
+  146-258 ms (Postgres key lookup, class loading, JSON, controller); the Redis call itself only 20-45 ms. The Redis
+  warm-up added earlier therefore didn't fix it.
+- **Chosen:** `StartupWarmUp`, an `ApplicationRunner`: it runs after the web server starts and *before* Spring Boot
+  flips the readiness probe to UP. It preloads every rule, registers a throwaway key that exists only in this
+  process's memory, and sends 300 real HTTP requests to its own port for a rule name that doesn't exist (a 404:
+  through Tomcat, the filters, key lookup, JSON parsing, validation and the controller; no counter, metric or event).
+- **Result:** first check after readiness: median 48 ms, max 73 ms, 2 of 8 over 50 ms (was 190-240 ms, every time).
+- **Not done:** the first *real* decision still creates per-rule meters and runs the event publisher cold (~30 ms
+  over the steady 12 ms). Warming that needs a rule that only exists in memory, and a way to remove its meters again.
+  Left on issue 017.
+- **Consequences:** start-up takes ~1 s longer. A load balancer that checks readiness no longer sends a cold node traffic.
+
+### What building the Docker images found (issue 009)
+
+- The dashboard's `/login` page read `DASHBOARD_PASSWORD`, which only exists at runtime, but used no request-time API,
+  so Next.js prerendered it at build time (password unset). Every production image redirected `/login` to `/` and
+  `/` back to `/login`: a redirect loop that `next dev` and a build with the variable set never showed.
+  Fixed with `dynamic = "force-dynamic"`.
+- The Node images downloaded pnpm through Corepack in the same layer as the install, with no retry. Docker Desktop's
+  build network intermittently fails TLS connections (`ERR_SSL_WRONG_VERSION_NUMBER`, `ETIMEDOUT`): three of four
+  parallel compose builds failed on it. pnpm is now its own cached layer with up to five attempts.
+- Compiling inside the image also caught a compile error in code that had only been checked in an IDE.
+
+### Redis connections: event pipelines pooled, hot path A/B still open (issue 010)
+
+- **Chosen:** the decision-event pipelines borrow from a small Lettuce pool (commons-pool2) instead of opening a
+  connection per batch (25,477 connects in 4 minutes before; 5 connections after). The hot path keeps one shared,
+  multiplexed connection; `throttlekit.redis.share-connection=false` switches it to pooled connections.
+- **Not decided:** which is faster for the checks themselves. The A/B on the development machine was swamped by host
+  stalls (median 70-95 ms, 50-90% degraded, for both setups), so nothing is concluded; see issue 010.

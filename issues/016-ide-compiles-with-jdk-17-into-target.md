@@ -1,34 +1,29 @@
 # VS Code compiles with JDK 17 into Maven's `target/classes`
 
-**Type:** Developer setup · **Severity:** High · **Area:** local environment, `.vscode/settings.json`
+**Type:** Developer setup · **Severity:** Medium (was High) · **Area:** local environment, `.vscode/settings.json`
 **Labels:** `chore`, `dx`
 
-## What's wrong
+## Status: the Maven side is fixed (Phase 8); the IDE side is not
 
-The project needs JDK 21, but VS Code's Java extension runs the Eclipse compiler on the machine's JDK 17
-and writes its output into the same `target/classes` folder Maven uses. Where code uses Java 21 APIs
-(e.g. `Thread.ofVirtual()`), the IDE writes a class that throws "Unresolved compilation problem" when loaded.
-Because that file is **newer than the source**, Maven's incremental build skips recompiling it.
+**Fixed:** `maven-clean-plugin` now deletes `target/classes` and `target/test-classes` at the `initialize` phase
+(parent `pom.xml`), so a class file written by the IDE can never survive into a Maven build. Verified by planting a
+corrupted `RedisKeys.class` (newer than its source): without the step, 15 tests failed with `ClassFormatError`;
+with it, Maven rebuilt the class and they passed. `-Dmaven.clean.skip=true` skips it for a faster inner loop.
 
-In Phase 4 this hid a real compile error (`RedisMessageListenerContainer.setAutoStartup` doesn't exist):
-Maven reported a clean compile, and tests failed with a confusing context-startup error instead.
+## What's still wrong
 
-**It happened again in Phase 6:** a full `mvn verify` spent **32 minutes** in one test class
-(`FailClosedIntegrationTest`, normally 6–9 s). Straight after, that module's test classes failed with
-`NoClassDefFoundError: MockThrottleKit` (no package name: not javac output), meaning VS Code had rewritten
-`target/test-classes`. From freshly compiled classes the module took 31 s, four runs in a row. The test HTTP
-client now has a 10 s timeout, so a hang like this fails fast instead of stalling the build, but the cause
-remains until VS Code stops writing into Maven's output.
+The project needs JDK 21, but VS Code's Java extension runs the Eclipse compiler on the machine's JDK 17. Where code
+uses Java 21 APIs (e.g. `Thread.ofVirtual()`, `HttpStatus` constants that differ by Spring version), the IDE shows
+errors that aren't real, and writes broken class files into `target/` (harmless to Maven now, but it can still break
+a test run started from the IDE).
 
 ## Suggested fix
 
 1. Install JDK 21 (e.g. Temurin) and point both Maven and VS Code at it:
    - `JAVA_HOME` → JDK 21
    - `.vscode/settings.json`: `"java.jdt.ls.java.home"` and `"java.configuration.runtimes"` with JDK 21 as default
-2. Optionally make the IDE build into its own folder so it can never overwrite Maven's output, or run
-   `./mvnw clean verify` (not plain `verify`) in CI and before trusting a surprising result.
+2. Optionally make the IDE build into its own folder, or set `"java.autobuild.enabled": false` and build with Maven.
 
 ## Done when
 
 - VS Code shows no Java errors for code using Java 21 APIs.
-- `./mvnw verify` after editing in VS Code gives the same result as `./mvnw clean verify`.

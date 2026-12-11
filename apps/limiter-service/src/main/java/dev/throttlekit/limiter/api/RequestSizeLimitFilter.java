@@ -47,7 +47,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > maxBytes) {
-            ErrorResponses.write(request, response, json, HttpStatus.CONTENT_TOO_LARGE, "payload_too_large",
+            ErrorResponses.write(request, response, json, HttpStatus.PAYLOAD_TOO_LARGE, "payload_too_large",
                     "Request body is larger than " + maxBytes + " bytes");
             return;
         }

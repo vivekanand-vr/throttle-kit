@@ -514,6 +514,8 @@ All four algorithms follow the same contract:
 - They take the time from **Redis `TIME`**, so every limiter node shares one clock. The simulator alone may pass in its own `now` (see §11.5).
 - They return the same **5 values**: `{ allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }`. `now_ms` is the time the script used, so Java computes `resetAt` from Redis' clock, not its own.
 - The bucket and sliding-window scripts compare with a tolerance of 10⁻⁶ units (`EPS`), so floating-point noise can't reject a request that exactly fits. Without it, a caller who waits exactly `retryAfterMs` could still be blocked. The property tests found this.
+- **Time never goes backwards for a key.** If Redis' clock steps back (failover to a replica with a slower clock, an NTP correction), a script uses the latest time that key has seen, and a window older than the stored one counts as the stored one. Without this, the fixed window admitted a full limit again at every step (15 requests in 700 ms at limit 5) and the token bucket refilled tokens it had already handed out (issue 001). A key's counters simply pause until the clock catches up.
+- **`retryAfterMs` is the real wait**: a caller who waits exactly that long is admitted. The sliding window used to return only the time until the next window starts when the current window alone was full, which was a lower bound and usually produced a second 429 (issue 007).
 - They set a **TTL** on every key so idle identities don't use memory forever.
 
 ### 9.1 How rule fields map to algorithm parameters
@@ -549,7 +551,7 @@ Build it first so you can **demonstrate** this flaw, then show the sliding windo
 ```lua
 -- fixed_window.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Fixed window (baseline, flawed at window edges on purpose). See docs/PRODUCT.md §9.3.
--- KEYS[1] = rl:{<ruleId>:<identity>}:fw
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:fw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
@@ -561,10 +563,20 @@ if now == 0 then
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
 
-local win   = math.floor(now / window)
-local data  = redis.call('HMGET', KEYS[1], 'win', 'count')
+local win    = math.floor(now / window)
+local data   = redis.call('HMGET', KEYS[1], 'win', 'count')
+local stored = tonumber(data[1])
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step): a window
+-- older than the stored one counts as the stored one. Without this the count reset to 0, and a full
+-- limit was admitted again each time the clock stepped back.
+if stored ~= nil and stored > win then
+  win = stored
+  now = math.max(now, win * window)
+end
+
 local count = 0
-if tonumber(data[1]) == win then count = tonumber(data[2]) end
+if stored == win then count = tonumber(data[2]) end
 
 local reset_ms = (win + 1) * window - now
 local allowed, retry_ms = 0, 0
@@ -591,7 +603,7 @@ The estimate assumes the previous window's requests were spread evenly. In pract
 ```lua
 -- sliding_window.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Sliding window counter (recommended default). See docs/PRODUCT.md §9.4.
--- KEYS[1] = rl:{<ruleId>:<identity>}:sw
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:sw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
@@ -611,6 +623,14 @@ local data = redis.call('HMGET', KEYS[1], 'win', 'cur', 'prev')
 local win  = tonumber(data[1])
 local cur  = tonumber(data[2]) or 0
 local prev = tonumber(data[3]) or 0
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step): a window
+-- older than the stored one counts as the stored one. Without this the counts of a later window were
+-- used with an older window's weight, and the stored window index went backwards.
+if win ~= nil and win > w then
+  w = win
+  now = math.max(now, w * window)
+end
 
 if win == nil then            -- first request ever
   cur, prev = 0, 0
@@ -632,11 +652,18 @@ if estimate + cost <= limit + EPS then
   allowed = 1
 else
   local room = limit - cur - cost
-  if room < 0 or prev == 0 then
-    retry_ms = reset_ms                            -- lower bound: wait for next window
-  else
-    local t_needed = (1 - room / prev) * window    -- when prev * (1 - t/window) <= room
+  if room >= 0 and prev > 0 then
+    -- Blocked by the previous window's weight alone: wait until prev * (1 - t/window) <= room.
+    local t_needed = (1 - room / prev) * window
     retry_ms = math.max(1, math.ceil(t_needed - into))
+  elseif cost <= limit and cur > 0 then
+    -- The current window alone is full. In the next window it becomes prev, so the request still has
+    -- to wait for it to fade: cur * (1 - t/window) + cost <= limit, with t counted from that window's
+    -- start. (Waiting only until the next window starts was a lower bound: a second 429.)
+    local t_next = (1 - (limit - cost) / cur) * window
+    retry_ms = reset_ms + math.max(0, math.ceil(t_next))
+  else
+    retry_ms = reset_ms                            -- cost > limit: it can never fit
   end
 end
 
@@ -656,7 +683,7 @@ return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms,
 ```lua
 -- token_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Token bucket with lazy refill. See docs/PRODUCT.md §9.5.
--- KEYS[1] = rl:{<ruleId>:<identity>}:tb
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:tb
 -- ARGV[1] = capacity, ARGV[2] = refill_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
@@ -678,7 +705,11 @@ if tokens == nil then
   tokens, ts = capacity, now
 end
 
-local elapsed = math.max(0, now - ts)
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the older time was stored as ts and the same interval was refilled twice.
+if now < ts then now = ts end
+
+local elapsed = now - ts
 tokens = math.min(capacity, tokens + (elapsed / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0
@@ -704,7 +735,7 @@ return { allowed, math.floor(tokens), retry_ms, reset_ms, now }
 ```lua
 -- leaky_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Leaky bucket, meter variant. See docs/PRODUCT.md §9.6.
--- KEYS[1] = rl:{<ruleId>:<identity>}:lb
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:lb
 -- ARGV[1] = capacity, ARGV[2] = leak_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
@@ -722,6 +753,10 @@ local EPS = 0.000001
 local data  = redis.call('HMGET', KEYS[1], 'level', 'ts')
 local level = tonumber(data[1]) or 0
 local ts    = tonumber(data[2]) or now
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the level rose and the same interval later drained twice.
+if now < ts then now = ts end
 
 level = math.max(0, level - ((now - ts) / 1000.0) * rate)
 
@@ -813,6 +848,8 @@ CREATE TABLE rule_audit (
   at              TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX ON rule_audit (rule_id, at DESC);
+-- V2: GET /v1/audit?ruleId=<name> filters by the name stored in the diff, so history survives a delete
+CREATE INDEX ON rule_audit ((diff ->> 'rule'), at DESC, id DESC);
 ```
 
 Additions to the original guide's schema: `description`, `CHECK` constraints, `burst` on overrides, and `key_prefix`, `scope` and `last_used_at` on credentials. See §22 for the reasons.
@@ -829,10 +866,10 @@ The algorithm and the failure mode always come from the rule. Overrides only cha
 
 | Key / channel | Type | Contents | TTL |
 |---|---|---|---|
-| `rl:{<ruleId>:<identity>}:fw` | HASH | `win`, `count` | 2 × window |
-| `rl:{<ruleId>:<identity>}:sw` | HASH | `win`, `cur`, `prev` | 2 × window |
-| `rl:{<ruleId>:<identity>}:tb` | HASH | `tokens`, `ts` | 2 × time to refill |
-| `rl:{<ruleId>:<identity>}:lb` | HASH | `level`, `ts` | 2 × time to drain |
+| `rl:{<ruleUuid>:<identity>}:fw` | HASH | `win`, `count` | 2 × window |
+| `rl:{<ruleUuid>:<identity>}:sw` | HASH | `win`, `cur`, `prev` | 2 × window |
+| `rl:{<ruleUuid>:<identity>}:tb` | HASH | `tokens`, `ts` | 2 × time to refill |
+| `rl:{<ruleUuid>:<identity>}:lb` | HASH | `level`, `ts` | 2 × time to drain |
 | `sim:<uuid>:...` | HASH | simulator scratch keys | 60 s |
 | `rules.updated` | pub/sub channel | `{"ruleId":"...","version":8,"deleted":false}` | — |
 | `keys.revoked` | pub/sub channel | `{"keyHash":"<sha-256 hex>"}`: drops a revoked key from every node's cache at once | — |
@@ -912,10 +949,12 @@ All endpoints are JSON over HTTP. Authentication is `Authorization: Bearer <serv
 | Status | `error` | When |
 |---|---|---|
 | 400 | `invalid_request` | Bad identity, cost out of range, missing fields |
+| 400 | `cost_exceeds_limit` | `cost` is more than the rule's limit (windows) or burst/capacity (buckets) for this identity, so it could never be admitted. Retrying won't help |
 | 401 | `unauthorized` | Missing, unknown or revoked service key |
 | 403 | `forbidden` | Key lacks the needed scope |
 | 404 | `rule_not_found` | Unknown `ruleId` |
 | 409 | `rule_disabled` | Rule exists but is disabled (the SDK treats this as allow) |
+| 413 | `payload_too_large` | Request body over 64 KiB (`throttlekit.http.max-body-size`) |
 | 503 | `service_unavailable` | Redis (or, on a cold cache, Postgres) is unreachable. Phase 4 replaces the Redis case with the rule's failure policy |
 
 Error body shape (used by every endpoint):
@@ -1214,7 +1253,7 @@ As built: the `login` rule's draft switched to fixed window, simulating a bounda
 | Open-state wait | **5 s**, then half-open automatically | Stop hammering a sick Redis; recover without waiting for traffic |
 | Half-open probes | **10** calls | Small probe avoids thundering herd on recovery |
 | Bulkhead (semaphore) | **500** concurrent Redis calls, **outside** the breaker | Caps pile-up; the excess gets the failure policy. A full bulkhead is node overload, so it is **not** recorded as a Redis failure: when it was, a 2x overload spike opened the circuit and degraded ~100% of checks (ADR 0003) |
-| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5 |
+| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`), then 300 real HTTP requests to itself before readiness (`throttlekit.warm-up.http-requests`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5. The first *authenticated* request took 190-240 ms (key lookup, JSON, controller); now median 48 ms (issue 017) |
 | Health indicator | reports the circuit, **never DOWN** | An open circuit means degraded, not down: failing health would get healthy pods restarted during a Redis outage |
 
 ### 14.3 Failure catalogue
@@ -1243,11 +1282,13 @@ As built: the `login` rule's draft switched to fixed window, simulating a bounda
 | Service keys | `tk_live_` + 43 random base62 characters (~256 bits). Stored as **SHA-256** (fine for high-entropy random keys and fast enough for the hot path; bcrypt would add ~50 ms per check). Validated keys are cached for 60 s, and a revocation is announced on `keys.revoked`, so it applies on every node at once. `last_used_at` is written at most once a minute per key, off the request thread. |
 | Key display | The full key is shown **once** at creation. After that, only `key_prefix` is shown. |
 | Scopes | `CHECK` keys can't change rules. `ADMIN` keys are only held by the dashboard server. |
-| Input validation | Identity charset and length, cost range, rule field `CHECK` constraints. Unknown JSON fields are rejected. |
-| Dashboard | Admin key stays server-side. HTTP-only, `SameSite=Strict` session cookie. |
+| Input validation | Identity charset and length, cost range (and `cost` ≤ the rule's limit: `cost_exceeds_limit`), rule field `CHECK` constraints. Unknown JSON fields are rejected. Request bodies over **64 KiB** get `413` before they are read (a 20 MB body used to be parsed in full first). |
+| Dashboard | Admin key stays server-side. HTTP-only, `SameSite=Strict` session cookie. Login guesses are limited to **5 failures per client and 30 in total per 15 minutes**, counting guesses still being checked, so parallel guesses can't all get through (in-process: one instance). Security headers: `frame-ancestors 'none'` / `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; no `X-Powered-By`. |
+| Aggregator | With `AGGREGATOR_TOKEN` set, `/stats/*` and `/stream` need `Authorization: Bearer <token>` (the dashboard's proxy sends it). `/health` and `/metrics` (counters and lag) stay open for probes and Prometheus. Without a token the port must be kept internal. |
+| Limiter management port | `8081` serves actuator endpoints without auth: keep it internal (only Prometheus should reach it). |
 | Audit | Every rule change is written to `rule_audit` with actor and diff. |
 | Transport | Plain HTTP for local dev; TLS terminated at a proxy or ingress in any shared environment. |
-| Redis/Postgres | Not exposed outside the Docker network; passwords from env. |
+| Redis/Postgres | Not exposed outside the Docker network; passwords from env. In the bundled Compose files every port is published on `127.0.0.1` only, because Redis has no password and the dev keys are public. |
 
 ---
 
@@ -1297,6 +1338,11 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `spring.data.redis.url` | `REDIS_URL` | `redis://localhost:6379` |
 | `spring.data.redis.timeout` | — | `1s` (everything except the rate-limit scripts) |
 | `throttlekit.redis.script-timeout` | — | `50ms` (hot path: `EVAL`/`EVALSHA`) |
+| `throttlekit.redis.warm-up-calls` | — | `2000` (script calls before the web server starts; `0` turns it off) |
+| `throttlekit.warm-up.http-requests` | — | `300` (requests the node sends to itself before reporting ready; `0` turns it off) |
+| `throttlekit.redis.share-connection` | — | `true` (one multiplexed connection for the hot path; `false` borrows pooled connections per command) |
+| `throttlekit.http.max-body-size` | — | `64KB` (larger request bodies get `413`) |
+| `server.tomcat.accept-count` | — | `1000` (listen backlog; the default 100 refused connections under a load test) |
 | `throttlekit.rules.cache-ttl` | — | `60s` |
 | `throttlekit.fallback.node-count` | `TK_NODE_COUNT` | `1` |
 | `throttlekit.events.queue-size` | — | `10000` |
@@ -1311,6 +1357,7 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `REDIS_URL` | `redis://localhost:6379` |
 | `STREAM_KEY` / `CONSUMER_GROUP` | `decisions` / `aggregator` |
 | `RETENTION_MINUTES` | `15` |
+| `AGGREGATOR_TOKEN` | empty: open. If set, `/stats/*` and `/stream` need it as a bearer token |
 
 ### 17.3 Dashboard
 
@@ -1319,6 +1366,7 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `LIMITER_URL` | e.g. `http://localhost:8080` |
 | `LIMITER_MANAGEMENT_URL` | e.g. `http://localhost:8081` (actuator health; was guessed from `LIMITER_URL` before, issue 008) |
 | `AGGREGATOR_URL` | e.g. `http://localhost:8090` |
+| `AGGREGATOR_TOKEN` | Bearer token sent to the aggregator (same value as the aggregator's) |
 | `GRAFANA_URL` | Link on the Settings page |
 | `TK_ADMIN_KEY` | ADMIN-scope service key (server-side only) |
 | `DASHBOARD_PASSWORD` | v1 login |
@@ -1584,7 +1632,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 |---|---|---|
 | D1 | **Spring MVC + virtual threads + Lettuce sync API**, not WebFlux | Simple blocking code, near-reactive throughput on Java 21, far easier to debug and profile |
 | D2 | **Every algorithm uses one Redis HASH key**; window identity is stored *inside* the hash | Scripts never build key names inside Lua (that is unsafe on Redis Cluster), and the time source stays in Redis |
-| D3 | **Key format `rl:{<ruleId>:<identity>}:<algo>`** | Hash tag for cluster-readiness; algorithm suffix avoids reading the old state shape after an algorithm change |
+| D3 | **Key format `rl:{<ruleUuid>:<identity>}:<algo>`** | Hash tag for cluster-readiness; algorithm suffix avoids reading the old state shape after an algorithm change. The rule's **UUID**, not its name, so a rule that is deleted and created again under the same name starts with fresh counters instead of inheriting throttled identities |
 | D4 | **All scripts return `{allowed, remaining, retry_ms, reset_ms, now_ms}`** | One mapping path in Java. `now_ms` lets `resetAt` come from Redis' clock |
 | D5 | **Optional `now` argument** in scripts, used only by the simulator and tests | Deterministic tests and a faithful simulator, while production always uses Redis `TIME` |
 | D6 | **Rule `name` is the public, immutable `ruleId`** | Human-readable in code (`ruleId: "payments-strict"`); UUID stays internal |

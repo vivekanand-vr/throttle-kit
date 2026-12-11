@@ -20,6 +20,7 @@ export async function proxy(
   const base = target === "limiter" ? env.limiterUrl : env.aggregatorUrl;
   const headers: Record<string, string> = { accept: "application/json", ...init.headers };
   if (target === "limiter") headers.authorization = `Bearer ${env.adminKey}`;
+  else if (env.aggregatorToken) headers.authorization = `Bearer ${env.aggregatorToken}`;
   if (init.body !== undefined) headers["content-type"] = "application/json";
 
   let upstream: Response;

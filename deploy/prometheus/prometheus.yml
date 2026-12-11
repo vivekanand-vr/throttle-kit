@@ -1,3 +1,9 @@
+# Used by `pnpm infra:up`: Redis, Postgres, Prometheus and Grafana run in Docker, while the limiter and the
+# aggregator run on the host (from the IDE / `pnpm dev`). `host.docker.internal` is the host, seen from Docker.
+# With the full stack (`pnpm stack:up`) Prometheus uses prometheus.stack.yml instead, so exactly one set of
+# targets is configured and none of them is expected to be down (issue 013).
+#
+# Job names stay `limiter-service` and `aggregator` in both files: the Grafana dashboards select on them.
 global:
   scrape_interval: 5s
 
@@ -5,9 +11,8 @@ scrape_configs:
   - job_name: limiter-service
     metrics_path: /actuator/prometheus
     static_configs:
-      # Limiter running on the host (bootRun / spring-boot:run). In the full stack use limiter:8081.
-      - targets: ["host.docker.internal:8081", "limiter:8081"]
+      - targets: ["host.docker.internal:8081"]
 
   - job_name: aggregator
     static_configs:
-      - targets: ["host.docker.internal:8090", "aggregator:8090"]
+      - targets: ["host.docker.internal:8090"]

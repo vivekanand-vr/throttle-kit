@@ -2,6 +2,7 @@ package dev.throttlekit.limiter.decision;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import dev.throttlekit.limiter.algorithm.Decision;
@@ -62,6 +63,12 @@ public class DecisionService {
             throw ApiException.conflict("rule_disabled", "Rule '" + ruleId + "' is disabled");
         }
         EffectiveLimit limit = OverrideResolver.resolve(rule, identity, tier);
+        if (cost > limit.maxCost()) {
+            // Never admittable, and a finite retryAfterMs would send the caller into a retry loop (issue 003).
+            throw new ApiException(HttpStatus.BAD_REQUEST, "cost_exceeds_limit",
+                    "cost " + cost + " is more than rule '" + ruleId + "' can ever admit for this identity (maximum "
+                            + limit.maxCost() + ")");
+        }
 
         long startNanos = System.nanoTime();
         Timer.Sample sample = Timer.start();

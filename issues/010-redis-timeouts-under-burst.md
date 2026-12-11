@@ -1,26 +1,33 @@
-# Redis command timeouts under a burst on one shared connection
+# Hot path: one shared Redis connection or a pool? Not measured reliably yet
 
-**Type:** Follow-up (Phase 8) · **Severity:** Low · **Status:** Phase 4 part done · **Area:** Redis client configuration, resilience
+**Type:** Follow-up (Phase 8) · **Severity:** Low · **Area:** Redis client configuration, resilience
 **Labels:** `performance`, `resilience`
 
-## What's wrong
+## History
 
-In Phase 2, firing 1,000 `EVALSHA` calls at once made many of them fail with
-`Redis command timed out` (`spring.data.redis.timeout: 200ms`). All calls share one Lettuce connection,
-so the ones at the back of the queue wait longer than the timeout, especially while the JVM is still warming up.
-The algorithm tests now use a 5 s timeout because they test correctness, not latency. See `docs/design.md`.
+In Phase 2, firing 1,000 `EVALSHA` calls at once made many of them fail with `Redis command timed out`: all calls
+share one Lettuce connection. Phase 4 made that harmless (50 ms script timeout, circuit breaker, bulkhead,
+per-rule failure policy). Phase 8 found and fixed the *other* connection problem: the decision-event pipelines opened a
+new TCP connection per batch (25,477 connects in 4 minutes); they now borrow from a small Lettuce pool.
 
-**Update (Phase 4):** a timeout no longer reaches the caller as a 503. Redis calls go through the circuit
-breaker and bulkhead with a 50 ms script timeout, and the rule's failure policy answers instead. What's
-left is the Phase 8 measurement below.
+## What's still open
+
+Whether the **hot path** (the `EVALSHA` checks) is faster with one multiplexed connection (today's default) or with
+pooled connections. The switch exists: `throttlekit.redis.share-connection` (default `true`; `false` borrows a pooled
+connection per command, sized by `spring.data.redis.lettuce.pool.*`).
+
+I tried an A/B at 10,000 checks/s on the development machine (Windows 11, 22 threads, Redis 7 in Docker Desktop) and
+could not get a usable answer. The one clean run (shared connection) gave median 3.8 ms, p99 47 ms, 0 degraded, 4 Redis
+connections. Every later run, for both setups, was swamped by the host: median 70-95 ms with 50-90% of checks degraded
+(the same stalls happened with no limiter changes involved, and cleared on their own). Pooled runs used 41 connections.
+Nothing can be concluded from that.
 
 ## Suggested fix
 
-- ~~Phase 4: timeout, circuit breaker, bulkhead and failure policy~~ (done).
-- **Phase 8:** measure p99 with one pipelined connection against a small connection pool
-  (`spring.data.redis.lettuce.pool.*`, needs `commons-pool2`) under the k6 spike scenario.
+Repeat on a quiet machine, or better a Linux host with Redis on the same network: 5 alternating runs of each setup at
+the same rate (k6 `deploy/k6/steady.js`, `RATE=10000`), comparing p99 and the share of degraded decisions, and write
+the numbers into `docs/benchmarks.md`. Keep the default (shared) unless the pool is clearly better.
 
 ## Done when
 
-- ~~A burst never produces a 503 from `/v1/check`~~ (done in Phase 4).
-- `docs/benchmarks.md` records p99 for both connection setups.
+- `docs/benchmarks.md` records p99 for both connection setups, from at least 5 alternating runs each.

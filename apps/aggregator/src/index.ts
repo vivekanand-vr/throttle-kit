@@ -32,9 +32,10 @@ const lagTimer = setInterval(async () => {
   }
 }, 5_000);
 
-const server = buildServer({ store, consumerStatus: () => consumer.status(), lag: () => lag });
+const server = buildServer({ store, consumerStatus: () => consumer.status(), lag: () => lag, authToken: config.authToken });
 server.listen(config.port, () => {
-  console.log(`[aggregator] listening on :${config.port} (stream=${config.streamKey}, group=${config.consumerGroup}, consumer=${config.consumerName})`);
+  const auth = config.authToken ? "token required for /stats and /stream" : "no token: keep this port internal";
+  console.log(`[aggregator] listening on :${config.port} (stream=${config.streamKey}, group=${config.consumerGroup}, consumer=${config.consumerName}, ${auth})`);
 });
 
 async function shutdown(signal: string): Promise<void> {
