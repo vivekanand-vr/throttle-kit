@@ -112,6 +112,34 @@ class RedisGuardTest {
     }
 
     @Test
+    @DisplayName("a full bulkhead is local overload, not a Redis failure: it never opens the circuit")
+    void bulkheadFullDoesNotOpenTheCircuit() throws Exception {
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = Thread.startVirtualThread(() -> guard.call(() -> {
+            inside.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "held";
+        }));
+        assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
+
+        for (int i = 0; i < 10; i++) {
+            assertThatThrownBy(() -> guard.call(() -> "rejected"))
+                    .isInstanceOfSatisfying(RedisUnavailableException.class,
+                            e -> assertThat(e.reason()).isEqualTo(RedisFailure.BULKHEAD_FULL));
+        }
+        assertThat(guard.circuitState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        assertThat(breakers.circuitBreaker(RedisGuard.INSTANCE).getMetrics().getNumberOfFailedCalls()).isZero();
+
+        release.countDown();
+        holder.join(5_000);
+    }
+
+    @Test
     @DisplayName("onRecovered runs when the circuit closes again")
     void recoveryHook() {
         AtomicInteger recovered = new AtomicInteger();

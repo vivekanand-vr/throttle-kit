@@ -2,10 +2,13 @@ package dev.throttlekit.limiter.config;
 
 import java.time.Duration;
 
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
@@ -26,6 +29,9 @@ import io.lettuce.core.protocol.RedisCommand;
  *       would wait out the timeout during an outage, and a reconnect would replay a flood of stale checks.
  *       With {@code REJECT_COMMANDS}, checks fail at once, the circuit breaker opens quickly, and the failure
  *       policy answers instead. Lettuce still reconnects (and re-subscribes pub/sub) in the background.</li>
+ *   <li><b>One shared connection for the hot path</b> (Lettuce multiplexes every thread over it), unless
+ *       {@code throttlekit.redis.share-connection=false}: then each command borrows a pooled connection
+ *       ({@code spring.data.redis.lettuce.pool.*}). Measured in docs/benchmarks.md.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -53,6 +59,20 @@ public class RedisClientConfig {
                             .build())
                     .socketOptions(socket.build())
                     .build());
+        };
+    }
+
+    @Bean
+    static BeanPostProcessor throttleKitConnectionSharing(Environment environment) {
+        boolean share = environment.getProperty("throttlekit.redis.share-connection", Boolean.class, true);
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof LettuceConnectionFactory factory) {
+                    factory.setShareNativeConnection(share);
+                }
+                return bean;
+            }
         };
     }
 

@@ -1209,11 +1209,12 @@ As built: the `login` rule's draft switched to fixed window, simulating a bounda
 |---|---|---|
 | Script timeout (`EVAL`/`EVALSHA`) | **50 ms** (`throttlekit.redis.script-timeout`) | Way above normal (~1 ms), way below user-noticeable |
 | Other Redis commands | **1 s** (`spring.data.redis.timeout`) | Connection handshake, pub/sub, `SCRIPT LOAD`, `PUBLISH`. A 50 ms handshake timeout couldn't connect over a slightly slow network |
-| Circuit breaker window | last **100** calls, evaluated from **20** | Opens within a few dozen failing checks instead of waiting for 100 |
-| Failure-rate threshold | **50 %** (slow calls > 50 ms count as failures) | |
+| Circuit breaker window | last **5 s** (time-based), evaluated from **100** calls | Means the same at 500 and 15,000 checks/s. The first version used "last 100 calls": at 5k checks/s that is 20 ms, so a 1 s stall opened the circuit (ADR 0003) |
+| Failure-rate threshold | **50 %** of calls failed (timeout or error) | No slow-call rule: the 50 ms timeout already turns a slow Redis into failures, and calls that were slow *without* timing out were waiting in the JVM (cold start), not on Redis (ADR 0003) |
 | Open-state wait | **5 s**, then half-open automatically | Stop hammering a sick Redis; recover without waiting for traffic |
 | Half-open probes | **10** calls | Small probe avoids thundering herd on recovery |
-| Bulkhead (semaphore) | **500** concurrent Redis calls | Caps pile-up if Redis gets slow; a full bulkhead counts as a failure |
+| Bulkhead (semaphore) | **500** concurrent Redis calls, **outside** the breaker | Caps pile-up; the excess gets the failure policy. A full bulkhead is node overload, so it is **not** recorded as a Redis failure: when it was, a 2x overload spike opened the circuit and degraded ~100% of checks (ADR 0003) |
+| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5 |
 | Health indicator | reports the circuit, **never DOWN** | An open circuit means degraded, not down: failing health would get healthy pods restarted during a Redis outage |
 
 ### 14.3 Failure catalogue

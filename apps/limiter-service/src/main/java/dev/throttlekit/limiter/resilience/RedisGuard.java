@@ -4,6 +4,8 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,8 @@ public class RedisGuard {
 
     public static final String INSTANCE = "redis";
 
+    private static final Logger log = LoggerFactory.getLogger(RedisGuard.class);
+
     private final CircuitBreaker circuitBreaker;
     private final Bulkhead bulkhead;
     private final Map<RedisFailure, Counter> errors = new EnumMap<>(RedisFailure.class);
@@ -44,12 +48,23 @@ public class RedisGuard {
                     .tag("reason", reason.tag())
                     .register(meters));
         }
+        // Say why the circuit changed state: "opened" alone does not tell a dead Redis from a slow one.
+        circuitBreaker.getEventPublisher().onStateTransition(event -> {
+            CircuitBreaker.Metrics m = circuitBreaker.getMetrics();
+            log.warn("Redis circuit {}: failure rate {}%, slow-call rate {}% over {} calls ({} failed, {} slow)",
+                    event.getStateTransition(), m.getFailureRate(), m.getSlowCallRate(),
+                    m.getNumberOfBufferedCalls(), m.getNumberOfFailedCalls(), m.getNumberOfSlowCalls());
+        });
     }
 
     public <T> T call(Supplier<T> redisCall) {
-        // Bulkhead inside the breaker: a full bulkhead means Redis is slow, which should count as a failure.
-        Supplier<T> guarded = CircuitBreaker.decorateSupplier(circuitBreaker,
-                Bulkhead.decorateSupplier(bulkhead, redisCall));
+        // Bulkhead outside the breaker: a full bulkhead means *this node* has more checks in flight than it
+        // should, not that Redis is sick, so it sheds the excess without being recorded by the breaker.
+        // With the bulkhead inside, an overload spike (2x capacity) counted as Redis failures, opened the
+        // circuit, and degraded ~100% of checks instead of only the excess (docs/benchmarks.md). A Redis
+        // that is really slow still opens the circuit: the calls that get through time out.
+        Supplier<T> guarded = Bulkhead.decorateSupplier(bulkhead,
+                CircuitBreaker.decorateSupplier(circuitBreaker, redisCall));
         try {
             return guarded.get();
         } catch (CallNotPermittedException e) {
