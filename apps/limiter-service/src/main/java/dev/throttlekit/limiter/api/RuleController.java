@@ -25,6 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
 import dev.throttlekit.limiter.api.RuleDtos.EnabledInput;
 import dev.throttlekit.limiter.api.RuleDtos.RuleInput;
 import dev.throttlekit.limiter.api.RuleDtos.RuleView;
+import dev.throttlekit.limiter.api.RuleDtos.SimulateInput;
+import dev.throttlekit.limiter.api.RuleDtos.SimulateView;
+import dev.throttlekit.limiter.api.RuleDtos.SimulationDraft;
+import dev.throttlekit.limiter.algorithm.Algorithm;
+import dev.throttlekit.limiter.algorithm.EffectiveLimit;
+import dev.throttlekit.limiter.rules.RuleValidator;
+import dev.throttlekit.limiter.simulate.Simulator;
+import dev.throttlekit.limiter.simulate.TrafficShape;
 import dev.throttlekit.limiter.auth.ServiceKey;
 import dev.throttlekit.limiter.auth.ServiceKeyAuthFilter;
 import dev.throttlekit.limiter.error.ApiException;
@@ -41,9 +49,11 @@ import dev.throttlekit.limiter.rules.RuleService;
 public class RuleController {
 
     private final RuleService rules;
+    private final Simulator simulator;
 
-    public RuleController(RuleService rules) {
+    public RuleController(RuleService rules, Simulator simulator) {
         this.rules = rules;
+        this.simulator = simulator;
     }
 
     @GetMapping("/rules")
@@ -81,6 +91,26 @@ public class RuleController {
                                        @RequestAttribute(ServiceKeyAuthFilter.CALLER) ServiceKey caller) {
         rules.delete(name, caller.name());
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Previews a rule, or a draft of changes to it, against synthetic traffic using the real scripts
+     * (docs/PRODUCT.md §11.5). Nothing is saved and real counters aren't touched.
+     */
+    @PostMapping("/rules/{name}/simulate")
+    public SimulateView simulate(@PathVariable String name, @Valid @RequestBody SimulateInput input) {
+        Rule rule = rules.get(name);
+        SimulationDraft d = input.draft();
+        Algorithm algorithm = d != null && d.algorithm() != null ? d.algorithm() : rule.algorithm();
+        int limitCount = d != null && d.limitCount() != null ? d.limitCount() : rule.limitCount();
+        int windowSeconds = d != null && d.windowSeconds() != null ? d.windowSeconds() : rule.windowSeconds();
+        Integer burst = d != null && d.burst() != null ? d.burst()
+                : algorithm == rule.algorithm() ? rule.burst() : null;
+        RuleValidator.checkNumbers("draft", algorithm, limitCount, windowSeconds, burst);
+
+        EffectiveLimit limit = new EffectiveLimit(name, rule.version(), algorithm, limitCount, windowSeconds, burst);
+        TrafficShape shape = input.pattern().shape() == null ? TrafficShape.UNIFORM : input.pattern().shape();
+        return SimulateView.from(simulator.run(limit, input.pattern().requests(), input.pattern().overSeconds(), shape));
     }
 
     @GetMapping("/audit")

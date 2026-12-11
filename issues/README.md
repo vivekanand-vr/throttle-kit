@@ -17,7 +17,6 @@ issue and paste the body. Delete the file (or move it to `issues/done/`) once th
 | 005 | [Deleting and re-creating a rule reuses the old counters](005-recreated-rule-reuses-old-counters.md) | Bug | Low |
 | 006 | [Filtering the audit log by rule can't use an index](006-audit-filter-cannot-use-index.md) | Performance | Low |
 | 007 | [Sliding window: retryAfter is sometimes too short](007-sliding-window-retry-after-can-be-too-short.md) | Bug | Low |
-| 008 | [Dashboard health check guesses the limiter's management port](008-dashboard-health-probe-guesses-the-port.md) | Bug | Low |
 | 010 | [Redis timeouts under a burst: measure pool vs. single connection](010-redis-timeouts-under-burst.md) | Follow-up (Phase 8) | Low |
 | 012 | [Mockito "dynamic agent loading" warning](012-mockito-dynamic-agent-warning.md) | Chore | Low |
 | 013 | [Prometheus always shows one limiter target as down](013-prometheus-scrape-target-always-down.md) | Chore | Low |
@@ -45,3 +44,4 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 5 | Node SDK claimed Node ≥ 20 but undici 8 needs ≥ 22.19 | `engines.node` raised to `>=22.19` (D21) |
 | 6 | Starter reported a body-read timeout as "200 without a decision" (Spring applies the read timeout to the body and closes the stream) | Read the raw body in `exchange()`; I/O failure at/after the timeout = `TIMEOUT` |
 | 6 | First protected request after each app start timed out on a cold JVM (~100 ms) and failed open | Warm-up request in an early `SmartLifecycle` phase, before the web server starts |
+| 7 | Dashboard health check guessed the management port by replacing `:8080` with `:8081` (was issue 008) | `LIMITER_MANAGEMENT_URL` |

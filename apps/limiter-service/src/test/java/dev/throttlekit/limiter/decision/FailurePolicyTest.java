@@ -23,6 +23,7 @@ import dev.throttlekit.limiter.algorithm.Decision;
 import dev.throttlekit.limiter.algorithm.RateLimitAlgorithm;
 import dev.throttlekit.limiter.algorithm.RateLimitAlgorithms;
 import dev.throttlekit.limiter.config.ThrottleKitProperties;
+import dev.throttlekit.limiter.events.DecisionEventPublisher;
 import dev.throttlekit.limiter.resilience.LocalFallbackLimiter;
 import dev.throttlekit.limiter.resilience.RedisGuard;
 import dev.throttlekit.limiter.rules.FailureMode;
@@ -47,11 +48,11 @@ class FailurePolicyTest {
                 new ThrottleKitProperties.Rules(Duration.ofSeconds(60), Duration.ofHours(1)),
                 new ThrottleKitProperties.Auth(Duration.ofSeconds(60)),
                 new ThrottleKitProperties.Fallback(1),
-                new ThrottleKitProperties.Events(10, 10, "decisions"),
+                new ThrottleKitProperties.Events(10, 10, "decisions", 10, "test-node"),
                 null);
         service = new DecisionService(rules, algorithms,
                 new RedisGuard(CircuitBreakerRegistry.ofDefaults(), BulkheadRegistry.ofDefaults(), meters),
-                new LocalFallbackLimiter(properties), new DecisionMetrics(meters));
+                new LocalFallbackLimiter(properties), new DecisionMetrics(meters), mock(DecisionEventPublisher.class));
         when(algorithms.get(any())).thenReturn(redisAlgorithm);
         when(redisAlgorithm.check(any(), anyString(), anyInt()))
                 .thenThrow(new RedisConnectionFailureException("Redis is down"));

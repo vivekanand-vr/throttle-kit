@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 6 done (Spring Boot starter, verified in a separate app against the real service). Next: Phase 7, metrics pipeline and dashboard |
+| **Status** | Phase 7 done (decision events, aggregator, live dashboard, simulator). Next: Phase 8, performance and hardening |
 | **Repo type** | Monorepo (Java + TypeScript) |
 | **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
@@ -1149,17 +1149,43 @@ public Export export(@PathVariable String customerId) { ... }
 
 ### 13.2 Live view
 
+As built, during a k6 run (mixed traffic: normal callers, three bots, a login burst):
+
+![Dashboard live view](screenshots/dashboard-live.png)
+
+- The chart loads the last 15 minutes from `/stats/timeseries`, then adds one point per second from the SSE `tick`.
+- Tiles: allowed/s and throttled/s (10 s average), p50/p99 decision latency (60 s), and a degraded-decisions tile that appears only when the failure policy is active.
+- Health pills: limiter, Redis, circuit breaker and aggregator, from `/api/health`.
+- Top throttled: from the aggregator's per-minute heavy-hitter sketches (Space-Saving, bounded memory), filterable by rule.
+
+<details><summary>Original mockup</summary>
+
 ![Dashboard live view mockup](diagrams/dashboard-live.png)
+
+</details>
 
 ### 13.3 Rule editor
 
+As built: the `login` rule's draft switched to fixed window, simulating a boundary attack (30 requests over 10 s). The fixed window lets **20** through, twice the limit of 10. The same draft as a sliding window lets 10 through.
+
+![Rule editor and simulator](screenshots/dashboard-rule-editor.png)
+
+- Saves send `If-Match`, so a stale edit shows the 412 message instead of overwriting.
+- The simulator previews the form's **unsaved** values (`draft`), using the real Lua scripts and synthetic time under throwaway `sim:` keys. A new rule must be saved once before it can be simulated.
+- Below the editor: the rule's audit history.
+
+<details><summary>Original mockup</summary>
+
 ![Rule editor and simulator mockup](diagrams/dashboard-rule-editor.png)
+
+</details>
 
 ### 13.4 How the dashboard talks to the backend
 
 - The browser **never** holds a service key. Pages call Next.js **route handlers** (`app/api/...`), which run on the server and add the `ADMIN` key from an environment variable.
 - The live feed works the same way: `app/api/stream/route.ts` opens the aggregator's SSE and pipes it to the browser.
-- **v1 auth:** a single admin password from the environment, set in an HTTP-only session cookie. Proper user accounts are future work.
+- **v1 auth:** a single admin password (`DASHBOARD_PASSWORD`). Signing in sets an HMAC-signed, HTTP-only, `SameSite=Strict` cookie, valid for 12 hours (`SESSION_SECRET`, at least 16 characters; set `SESSION_COOKIE_SECURE=true` behind HTTPS). With `DASHBOARD_PASSWORD` empty there is no login and every page shows a warning banner: local development only. Proper user accounts (OIDC) are future work.
+- Every `/api/*` route handler checks the session before calling the limiter or aggregator.
 
 ---
 
@@ -1237,9 +1263,11 @@ public Export export(@PathVariable String customerId) { ... }
 | `throttlekit_fallback_decisions_total` | counter | `rule`, `mode` |
 | `throttlekit_rule_cache_reloads_total` | counter | `reason` (`load` = miss or periodic refresh, `pubsub` = change message) |
 | `cache_gets_total`, `cache_size`, … | (Caffeine) | `cache="rules"` |
-| `throttlekit_decision_events_dropped_total` | counter | — |
+| `throttlekit_decision_events_dropped_total` | counter | — (queue full or Redis unavailable) |
+| `throttlekit_decision_events_written_total`, `_failed_total`, `throttlekit_decision_events_queued` | counter / gauge | — |
 | `resilience4j_circuitbreaker_state` | gauge | (from Resilience4j) |
-| `throttlekit_aggregator_lag_entries` | gauge | (aggregator: stream pending count) |
+| `throttlekit_aggregator_lag_entries` | gauge | (aggregator, `/metrics`: entries not yet delivered to the group, from `XINFO GROUPS`) |
+| `throttlekit_aggregator_events_total`, `_errors_total`, `_connected` | counter / gauge | (aggregator) |
 
 > Keep the label cardinality low. **Never** put `identity` in a Prometheus label, because millions of identities would mean millions of time series. Per-identity data lives only in the aggregator.
 
@@ -1288,7 +1316,9 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | Env | Purpose |
 |---|---|
 | `LIMITER_URL` | e.g. `http://localhost:8080` |
+| `LIMITER_MANAGEMENT_URL` | e.g. `http://localhost:8081` (actuator health; was guessed from `LIMITER_URL` before, issue 008) |
 | `AGGREGATOR_URL` | e.g. `http://localhost:8090` |
+| `GRAFANA_URL` | Link on the Settings page |
 | `TK_ADMIN_KEY` | ADMIN-scope service key (server-side only) |
 | `DASHBOARD_PASSWORD` | v1 login |
 | `SESSION_SECRET` | Cookie signing |
@@ -1494,14 +1524,16 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 7 — Metrics pipeline and dashboard (week 4)
 
-- [ ] Limiter: bounded in-memory queue → background batch `XADD` (pipelined) → drop on overflow
-- [ ] Aggregator: `XREADGROUP` consumer, `XACK`, per-second rollups, top-K per rule, 15-minute ring buffer
-- [ ] Aggregator HTTP: `/stats/*` + `/stream` SSE
-- [ ] Dashboard: Live, Rules (list/editor/simulator/audit), Keys, Settings
-- [ ] `POST /v1/rules/{name}/simulate` using real scripts with synthetic `now`
-- [ ] Grafana dashboards provisioned
+- [x] Limiter: bounded in-memory queue → background batch `XADD` (pipelined) → drop on overflow
+- [x] Aggregator: `XREADGROUP` consumer, `XACK`, per-second rollups, top-K per rule, 15-minute ring buffer
+- [x] Aggregator HTTP: `/stats/*` + `/stream` SSE
+- [x] Dashboard: Live, Rules (list/editor/simulator/audit), Keys, Settings
+- [x] `POST /v1/rules/{name}/simulate` using real scripts with synthetic `now`
+- [x] Grafana dashboards provisioned
 
 **Done when:** the dashboard matches §13 and updates live while k6 is running.
+
+**Result:** ✅ Full stack (limiter jar, aggregator, production dashboard build, Redis and Postgres) under a mixed k6 load (`deploy/k6/demo-mixed.js`): the Live view updated every second over SSE, showing ~1,500 allowed/s and up to ~550 throttled/s, with the three bots at the top of "top throttled" (screenshot in §13.2). In the editor, the simulator showed the boundary attack letting 20 through on a fixed window and 10 on a sliding window. Tests: 113 in `limiter-service`, 17 in the aggregator (including real-Redis consumer tests).
 
 ### Phase 8 — Performance and hardening (weeks 4–5)
 

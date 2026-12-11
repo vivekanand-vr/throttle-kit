@@ -89,6 +89,8 @@ throttlekit:
     queue-size: 10000
     stream-maxlen: 1000000
     stream-key: decisions
+    batch-size: 500
+    node-id: ${TK_NODE_ID:}   # empty: HOSTNAME, else COMPUTERNAME, else random
   bootstrap-admin-key: ${TK_BOOTSTRAP_ADMIN_KEY:}
 
 logging:

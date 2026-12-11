@@ -32,7 +32,7 @@ class RuleCacheTest {
                 new ThrottleKitProperties.Rules(ttl, Duration.ofHours(1)),
                 new ThrottleKitProperties.Auth(Duration.ofSeconds(60)),
                 new ThrottleKitProperties.Fallback(1),
-                new ThrottleKitProperties.Events(10, 10, "decisions"),
+                new ThrottleKitProperties.Events(10, 10, "decisions", 10, "test-node"),
                 null);
         return new RuleCache(repository, properties, new SimpleMeterRegistry());
     }

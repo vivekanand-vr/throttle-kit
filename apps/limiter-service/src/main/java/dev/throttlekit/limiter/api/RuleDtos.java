@@ -16,6 +16,9 @@ import dev.throttlekit.limiter.rules.Rule;
 import dev.throttlekit.limiter.rules.RuleDefinition;
 import dev.throttlekit.limiter.rules.RuleOverride;
 import dev.throttlekit.limiter.rules.RuleValidator;
+import dev.throttlekit.limiter.simulate.SimulationResult;
+import dev.throttlekit.limiter.simulate.Simulator;
+import dev.throttlekit.limiter.simulate.TrafficShape;
 
 /** Request and response bodies for /v1/rules (openapi.yaml: RuleInput, Rule, RuleOverride). */
 final class RuleDtos {
@@ -69,4 +72,25 @@ final class RuleDtos {
     }
 
     record EnabledInput(@NotNull Boolean enabled) {}
+
+    /** Optional changes to try without saving; anything left out comes from the saved rule. */
+    record SimulationDraft(
+            Algorithm algorithm,
+            @Min(1) Integer limitCount,
+            @Min(1) @Max(RuleValidator.MAX_WINDOW_SECONDS) Integer windowSeconds,
+            @Min(1) Integer burst) {}
+
+    record SimulationPattern(
+            @NotNull @Min(1) @Max(Simulator.MAX_REQUESTS) Integer requests,
+            @NotNull @jakarta.validation.constraints.Positive Double overSeconds,
+            TrafficShape shape) {}
+
+    record SimulateInput(@Valid SimulationDraft draft, @NotNull @Valid SimulationPattern pattern) {}
+
+    record SimulateView(int allowed, int blocked, Integer firstBlockAt, List<SimulationResult.Point> timeline) {
+
+        static SimulateView from(SimulationResult r) {
+            return new SimulateView(r.allowed(), r.blocked(), r.firstBlockAt(), r.timeline());
+        }
+    }
 }

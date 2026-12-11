@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 6 done: the Spring Boot starter protects a separate app with one dependency and one `@RateLimit`, verified against the real service (and the Node SDK from Phase 5 behaves the same). Next: Phase 7, metrics pipeline and dashboard. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 7 done: every decision streams to an aggregator, and the dashboard shows live traffic, top throttled clients, rule editing with a simulator, and key management. Next: Phase 8, performance and hardening. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 
@@ -20,7 +20,7 @@ Every check is one atomic Lua script in Redis, so limits hold across any number 
 
 Rules are edited live from the dashboard, with a simulator to preview a rule before saving it:
 
-![Dashboard live view](docs/diagrams/dashboard-live.png)
+![Dashboard live view](docs/screenshots/dashboard-live.png)
 
 More diagrams (algorithms, failure handling, rule propagation) are in [docs/PRODUCT.md](docs/PRODUCT.md).
 

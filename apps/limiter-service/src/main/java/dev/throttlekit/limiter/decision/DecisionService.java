@@ -8,6 +8,8 @@ import dev.throttlekit.limiter.algorithm.Decision;
 import dev.throttlekit.limiter.algorithm.EffectiveLimit;
 import dev.throttlekit.limiter.algorithm.RateLimitAlgorithms;
 import dev.throttlekit.limiter.error.ApiException;
+import dev.throttlekit.limiter.events.DecisionEvent;
+import dev.throttlekit.limiter.events.DecisionEventPublisher;
 import dev.throttlekit.limiter.resilience.LocalFallbackLimiter;
 import dev.throttlekit.limiter.resilience.RedisGuard;
 import dev.throttlekit.limiter.resilience.RedisUnavailableException;
@@ -38,14 +40,16 @@ public class DecisionService {
     private final RedisGuard redis;
     private final LocalFallbackLimiter fallback;
     private final DecisionMetrics metrics;
+    private final DecisionEventPublisher events;
 
     public DecisionService(RuleCache rules, RateLimitAlgorithms algorithms, RedisGuard redis,
-                           LocalFallbackLimiter fallback, DecisionMetrics metrics) {
+                           LocalFallbackLimiter fallback, DecisionMetrics metrics, DecisionEventPublisher events) {
         this.rules = rules;
         this.algorithms = algorithms;
         this.redis = redis;
         this.fallback = fallback;
         this.metrics = metrics;
+        this.events = events;
         redis.onRecovered(() -> {
             log.info("Redis circuit closed again; dropping fallback buckets");
             fallback.clear();
@@ -59,6 +63,7 @@ public class DecisionService {
         }
         EffectiveLimit limit = OverrideResolver.resolve(rule, identity, tier);
 
+        long startNanos = System.nanoTime();
         Timer.Sample sample = Timer.start();
         Decision decision;
         try {
@@ -68,6 +73,8 @@ public class DecisionService {
         }
         sample.stop(metrics.decisionTimer(rule.name(), rule.algorithm()));
         metrics.decided(rule.name(), decision.allowed(), decision.degraded());
+        events.publish(new DecisionEvent(rule.name(), identity, decision.allowed(), decision.remaining(), cost,
+                (System.nanoTime() - startNanos) / 1_000, decision.degraded(), System.currentTimeMillis()));
         return decision;
     }
 

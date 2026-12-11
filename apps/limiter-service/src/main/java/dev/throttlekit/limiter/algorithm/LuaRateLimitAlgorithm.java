@@ -56,7 +56,22 @@ public abstract class LuaRateLimitAlgorithm implements RateLimitAlgorithm {
         return run(limit, identity, cost, nowMillis);
     }
 
+    /**
+     * Runs the script against an explicit Redis key at an explicit time. For the simulator only, which uses
+     * throwaway {@code sim:} keys so previews never touch real counters.
+     */
+    public final Decision checkAtKey(String key, EffectiveLimit limit, int cost, long nowMillis) {
+        if (nowMillis <= 0) {
+            throw new IllegalArgumentException("nowMillis must be > 0");
+        }
+        return run(key, limit, cost, nowMillis);
+    }
+
     private Decision run(EffectiveLimit limit, String identity, int cost, long nowMillis) {
+        return run(RedisKeys.rateLimitKey(limit.ruleId(), identity, type), limit, cost, nowMillis);
+    }
+
+    private Decision run(String key, EffectiveLimit limit, int cost, long nowMillis) {
         if (limit.algorithm() != type) {
             throw new IllegalArgumentException("limit is for " + limit.algorithm() + ", not " + type);
         }
@@ -64,7 +79,6 @@ public abstract class LuaRateLimitAlgorithm implements RateLimitAlgorithm {
             throw new IllegalArgumentException("cost must be >= 1");
         }
 
-        String key = RedisKeys.rateLimitKey(limit.ruleId(), identity, type);
         List<String> p = parameters(limit);
         List<Object> reply = executor.execute(script, key,
                 List.of(p.get(0), p.get(1), Integer.toString(cost), Long.toString(nowMillis)));
