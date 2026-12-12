@@ -56,7 +56,8 @@ public final class RuleValidator {
         return false;
     }
 
-    private static void checkNumbers(String what, Algorithm algorithm, int limitCount, int windowSeconds, Integer burst) {
+    /** Validates one set of limit numbers for an algorithm (also used for simulator drafts). */
+    public static void checkNumbers(String what, Algorithm algorithm, int limitCount, int windowSeconds, Integer burst) {
         if (limitCount < 1) {
             throw ApiException.badRequest(what + ": limitCount must be >= 1");
         }

@@ -4,9 +4,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.data.redis.DataRedisTest;
+import org.springframework.boot.data.redis.test.autoconfigure.DataRedisTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -14,6 +15,8 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import dev.throttlekit.limiter.algorithm.lua.LuaScriptExecutor;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 /**
  * Redis-only Spring slice with the algorithm beans and one Redis container for the whole JVM.
@@ -39,7 +42,14 @@ abstract class AlgorithmTestBase {
 
     @TestConfiguration(proxyBeanMethods = false)
     @ComponentScan(basePackageClasses = RateLimitAlgorithm.class)
-    static class AlgorithmBeans {}
+    static class AlgorithmBeans {
+
+        /** The Redis slice has no metrics auto-configuration; the script executor records timings. */
+        @Bean
+        MeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
+        }
+    }
 
     @Autowired
     RateLimitAlgorithms algorithms;

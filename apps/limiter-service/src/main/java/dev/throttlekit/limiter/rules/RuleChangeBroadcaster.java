@@ -6,9 +6,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import dev.throttlekit.limiter.messaging.ChannelSubscriber;
 import dev.throttlekit.limiter.messaging.Channels;
@@ -39,7 +39,7 @@ public class RuleChangeBroadcaster implements ChannelSubscriber {
         try {
             String payload = json.writeValueAsString(event);
             redis.convertAndSend(Channels.RULES_UPDATED, payload);
-        } catch (JsonProcessingException | RuntimeException e) {
+        } catch (RuntimeException e) { // includes JacksonException, which is unchecked in Jackson 3
             log.warn("Could not publish {} for {} ({}); other nodes will pick it up on their next cache refresh",
                     Channels.RULES_UPDATED, event.ruleId(), e.getMessage());
         }
@@ -54,9 +54,9 @@ public class RuleChangeBroadcaster implements ChannelSubscriber {
     public void onMessage(String payload) {
         try {
             JsonNode node = json.readTree(payload);
-            cache.onRuleChanged(node.path("ruleId").asText(), node.path("version").asLong(),
+            cache.onRuleChanged(node.path("ruleId").asString(), node.path("version").asLong(),
                     node.path("deleted").asBoolean(false));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("not JSON", e);
         }
     }

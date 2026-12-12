@@ -18,6 +18,10 @@ local data  = redis.call('HMGET', KEYS[1], 'level', 'ts')
 local level = tonumber(data[1]) or 0
 local ts    = tonumber(data[2]) or now
 
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the level rose and the same interval later drained twice.
+if now < ts then now = ts end
+
 level = math.max(0, level - ((now - ts) / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0

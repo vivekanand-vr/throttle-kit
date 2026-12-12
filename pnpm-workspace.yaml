@@ -4,3 +4,8 @@ packages:
   - "examples/*"
 allowBuilds:
   esbuild: true
+  # Pulled in by testcontainers (aggregator tests). Their scripts only build optional native add-ons
+  # (ssh2/cpu-features fall back to pure JS) or print a version check, so they're denied, not run.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

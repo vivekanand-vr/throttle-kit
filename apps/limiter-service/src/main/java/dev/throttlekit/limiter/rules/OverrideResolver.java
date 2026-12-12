@@ -16,10 +16,10 @@ public final class OverrideResolver {
             override = rule.overrides().get(RuleOverride.TIER_PREFIX + tier);
         }
         if (override == null) {
-            return new EffectiveLimit(rule.name(), rule.version(), rule.algorithm(),
+            return new EffectiveLimit(rule.name(), rule.id().toString(), rule.version(), rule.algorithm(),
                     rule.limitCount(), rule.windowSeconds(), rule.burst());
         }
-        return new EffectiveLimit(rule.name(), rule.version(), rule.algorithm(),
+        return new EffectiveLimit(rule.name(), rule.id().toString(), rule.version(), rule.algorithm(),
                 override.limitCount(), override.windowSeconds(), override.burst());
     }
 }

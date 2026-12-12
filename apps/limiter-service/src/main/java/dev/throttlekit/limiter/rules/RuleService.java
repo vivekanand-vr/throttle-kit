@@ -9,8 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import dev.throttlekit.limiter.error.ApiException;
 
@@ -127,11 +127,11 @@ public class RuleService {
         ObjectNode diff = diff(after.name());
         ObjectNode b = json.valueToTree(snapshot(before));
         ObjectNode a = json.valueToTree(snapshot(after));
-        a.fieldNames().forEachRemaining(field -> {
+        for (String field : a.propertyNames()) {
             if (!a.get(field).equals(b.get(field))) {
                 diff.putArray(field).add(b.get(field)).add(a.get(field));
             }
-        });
+        }
         return diff;
     }
 

@@ -21,7 +21,11 @@ if tokens == nil then
   tokens, ts = capacity, now
 end
 
-local elapsed = math.max(0, now - ts)
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the older time was stored as ts and the same interval was refilled twice.
+if now < ts then now = ts end
+
+local elapsed = now - ts
 tokens = math.min(capacity, tokens + (elapsed / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0

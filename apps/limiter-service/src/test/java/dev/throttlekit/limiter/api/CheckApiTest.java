@@ -92,14 +92,14 @@ class CheckApiTest extends ApiTestBase {
 
         Response badIdentity = api.post("/v1/check", key, check(rule, "has space"));
         assertThat(badIdentity.status()).isEqualTo(400);
-        assertThat(badIdentity.body().path("message").asText()).contains("identity");
+        assertThat(badIdentity.body().path("message").asString()).contains("identity");
 
         Response hashTagInjection = api.post("/v1/check", key, check(rule, "x}{y"));
         assertThat(hashTagInjection.status()).isEqualTo(400);
 
         Response zeroCost = api.post("/v1/check", key, Map.of("ruleId", rule, "identity", "a", "cost", 0));
         assertThat(zeroCost.status()).isEqualTo(400);
-        assertThat(zeroCost.body().path("message").asText()).contains("cost");
+        assertThat(zeroCost.body().path("message").asString()).contains("cost");
 
         assertThat(api.post("/v1/check", key, Map.of("identity", "a")).status()).isEqualTo(400);
     }

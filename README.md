@@ -8,7 +8,7 @@
 - Live dashboard (Next.js), Prometheus + Grafana
 - Node SDK (Express middleware) and Spring Boot starter (`@RateLimit`)
 
-> **Status:** Phase 3 done: `/v1/check`, rule management with audit and versioning, service keys, and rule changes reaching every node in under 100 ms. Next: Phase 4, failure policy and resilience. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
+> **Status:** Phase 7 done: every decision streams to an aggregator, and the dashboard shows live traffic, top throttled clients, rule editing with a simulator, and key management. Next: Phase 8, performance and hardening. See the roadmap in [docs/PRODUCT.md §20](docs/PRODUCT.md#20-build-roadmap).
 
 ![ThrottleKit system overview](docs/diagrams/architecture.png)
 
@@ -20,7 +20,7 @@ Every check is one atomic Lua script in Redis, so limits hold across any number 
 
 Rules are edited live from the dashboard, with a simulator to preview a rule before saving it:
 
-![Dashboard live view](docs/diagrams/dashboard-live.png)
+![Dashboard live view](docs/screenshots/dashboard-live.png)
 
 More diagrams (algorithms, failure handling, rule propagation) are in [docs/PRODUCT.md](docs/PRODUCT.md).
 
@@ -28,7 +28,7 @@ More diagrams (algorithms, failure handling, rule propagation) are in [docs/PROD
 
 | Path | What | Stack |
 |---|---|---|
-| [apps/limiter-service](apps/limiter-service) | Decision API, rule/key admin API, simulator | Spring Boot 3.5, Java 21, Maven |
+| [apps/limiter-service](apps/limiter-service) | Decision API, rule/key admin API, simulator | Spring Boot 4.2, Java 21, Maven |
 | [apps/aggregator](apps/aggregator) | Consumes decision stream, serves stats + SSE | Node.js, TypeScript |
 | [apps/dashboard](apps/dashboard) | Rules, keys, live traffic UI | Next.js 16, React 19, Tailwind 4 |
 | [packages/contracts](packages/contracts) | OpenAPI spec + generated TS types | OpenAPI 3.1 |
@@ -42,6 +42,10 @@ More diagrams (algorithms, failure handling, rule propagation) are in [docs/PROD
 ## Prerequisites
 
 - **JDK 21** (e.g. Temurin). The build refuses older JDKs. Point `JAVA_HOME` at it.
+  - **VS Code:** also point the Java extension at JDK 21, or it compiles with an older JDK and shows errors for Java 21
+    APIs. In your user settings: `"java.jdt.ls.java.home": "<path to JDK 21>"` and `"java.configuration.runtimes":
+    [{ "name": "JavaSE-21", "path": "<path to JDK 21>", "default": true }]`. Maven always rebuilds the classes from
+    scratch (`-Dmaven.clean.skip=true` skips that), so a class file the IDE wrote can't affect a Maven run.
 - **Node.js 22** and **pnpm 11** (`corepack enable`)
 - **Docker** (infra + Testcontainers)
 - Optional: [k6](https://k6.io) for load tests. Maven itself is optional, since the repo ships `mvnw`.

@@ -15,7 +15,10 @@ paths:
     post:
       operationId: check
       summary: Make a rate limit decision
-      description: Returns 200 for both allowed and blocked decisions. Requires a CHECK-scope key.
+      description: >-
+        Returns 200 for both allowed and blocked decisions. Requires a CHECK-scope key.
+        400 `cost_exceeds_limit` means the request can never be admitted (its cost is more than the rule's
+        limit or burst for this identity): retrying won't help.
       requestBody:
         required: true
         content:
@@ -28,6 +31,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CheckResponse" }
         "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -64,6 +68,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Rule" }
         "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
   /v1/rules/{name}:
@@ -103,6 +108,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Rule" }
         "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
     delete:
@@ -335,7 +341,7 @@ components:
           type: object
           required: [requests, overSeconds]
           properties:
-            requests: { type: integer, minimum: 1, maximum: 100000 }
+            requests: { type: integer, minimum: 1, maximum: 10000 }
             overSeconds: { type: number, exclusiveMinimum: 0 }
             shape:
               type: string
@@ -399,7 +405,8 @@ components:
       properties:
         error:
           type: string
-          examples: [invalid_request, unauthorized, forbidden, rule_not_found, rule_disabled, rule_exists,
-                     version_mismatch, key_not_found, key_already_revoked, service_unavailable]
+          examples: [invalid_request, cost_exceeds_limit, unauthorized, forbidden, rule_not_found, rule_disabled,
+                     rule_exists, version_mismatch, key_not_found, key_already_revoked, payload_too_large,
+                     service_unavailable]
         message: { type: string }
         requestId: { type: string }

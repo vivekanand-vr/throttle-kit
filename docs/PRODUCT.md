@@ -5,9 +5,9 @@
 
 | | |
 |---|---|
-| **Status** | Phase 3 done (decision API, rule management, service keys). Next: Phase 4, failure policy and resilience |
+| **Status** | Phase 7 done (decision events, aggregator, live dashboard, simulator). Next: Phase 8, performance and hardening |
 | **Repo type** | Monorepo (Java + TypeScript) |
-| **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
+| **Core stack** | Spring Boot 4.2 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
 
 ---
@@ -245,7 +245,7 @@ The result is that **the data plane keeps working even if Postgres is down**, be
 
 | Component | Language | Responsibility | Talks to |
 |---|---|---|---|
-| **Limiter Service** | Java 21 / Spring Boot 3 | Decision API, rule and key admin API, simulator, emits decision events | Redis, Postgres |
+| **Limiter Service** | Java 21 / Spring Boot 4 | Decision API, rule and key admin API, simulator, emits decision events | Redis, Postgres |
 | **Aggregator** | TypeScript / Node.js | Consumes the decision stream, keeps rolling stats in memory, serves stats and a live SSE feed | Redis |
 | **Dashboard** | TypeScript / Next.js | UI for rules, keys, live traffic and the simulator. Proxies API calls server-side so secrets never reach the browser | Limiter Service, Aggregator |
 | **Node SDK** | TypeScript | Express middleware, HTTP client, headers, error policy | Limiter Service |
@@ -286,7 +286,7 @@ The stack matches the original project guide. Rows marked **(added)** are monore
 
 | Layer | Technology | Why |
 |---|---|---|
-| Limiter service | **Spring Boot 3**, **Java 21** (virtual threads) | High throughput and strong typing on the decision path. Virtual threads let simple blocking code scale. |
+| Limiter service | **Spring Boot 4**, **Java 21** (virtual threads) | High throughput and strong typing on the decision path. Virtual threads let simple blocking code scale. |
 | Counters | **Redis 7 + Lua scripts** | Atomic multi-step logic in one round trip |
 | Redis client | **Lettuce** | Non-blocking, `EVALSHA` support, cluster-aware |
 | Rule storage | **PostgreSQL 16 + Flyway** | Durable rules, versioned schema migrations, audit trail |
@@ -384,7 +384,7 @@ throttlekit/
 │
 ├── scripts/mvn.mjs                       # cross-platform Maven wrapper launcher used by package.json scripts
 ├── scripts/render-diagrams.mjs           # pnpm docs:diagrams → re-renders docs/diagrams/*.png
-├── docs/ci/ci.yml                        # GitHub Actions workflow, parked (see docs/ci/README.md)
+├── .github/workflows/ci.yml              # GitHub Actions workflow (see docs/ci/README.md)
 ├── pom.xml                               # Maven parent/aggregator: modules, Java 21, shared versions
 ├── mvnw  /  mvnw.cmd  /  .mvn/           # Maven wrapper (pins Maven 3.9.12)
 ├── package.json                          # root scripts
@@ -413,7 +413,7 @@ There are two ecosystems, and each gets its own native tool:
 <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.5.16</version>
+    <version>4.2.0</version>
 </parent>
 <groupId>dev.throttlekit</groupId>
 <artifactId>throttlekit-parent</artifactId>
@@ -459,7 +459,7 @@ allowBuilds:
 |---|---|---|
 | Java | 21 | Enforced by the root POM |
 | Maven | 3.9.12 | Pinned by the wrapper (`.mvn/wrapper/maven-wrapper.properties`) |
-| Spring Boot | 3.5.16 | Latest 3.x. See §22 (D15) |
+| Spring Boot | 4.2.0 | Jackson 3, modular starters. See §22 (D15) and ADR 0004 |
 | Node.js | 22 | `.nvmrc` |
 | pnpm | 11.23 | `packageManager` field |
 | TypeScript | 5.9 | 6.0 isn't yet supported by openapi-typescript |
@@ -494,7 +494,7 @@ If the API changes, the spec changes first, then both sides follow.
 
 ### 8.5 CI (GitHub Actions)
 
-One workflow with path-filtered jobs, so a dashboard change doesn't run Java tests. **Currently parked** in `docs/ci/ci.yml`. Move it to `.github/workflows/` to enable it (see [docs/ci/README.md](ci/README.md)).
+One workflow with path-filtered jobs, so a dashboard change doesn't run Java tests. It lives in `.github/workflows/ci.yml`; pushing a change to that folder needs a token with the `workflow` scope (see [docs/ci/README.md](ci/README.md)).
 
 | Job | Runs when these change | Steps |
 |---|---|---|
@@ -514,6 +514,8 @@ All four algorithms follow the same contract:
 - They take the time from **Redis `TIME`**, so every limiter node shares one clock. The simulator alone may pass in its own `now` (see §11.5).
 - They return the same **5 values**: `{ allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }`. `now_ms` is the time the script used, so Java computes `resetAt` from Redis' clock, not its own.
 - The bucket and sliding-window scripts compare with a tolerance of 10⁻⁶ units (`EPS`), so floating-point noise can't reject a request that exactly fits. Without it, a caller who waits exactly `retryAfterMs` could still be blocked. The property tests found this.
+- **Time never goes backwards for a key.** If Redis' clock steps back (failover to a replica with a slower clock, an NTP correction), a script uses the latest time that key has seen, and a window older than the stored one counts as the stored one. Without this, the fixed window admitted a full limit again at every step (15 requests in 700 ms at limit 5) and the token bucket refilled tokens it had already handed out (issue 001). A key's counters simply pause until the clock catches up.
+- **`retryAfterMs` is the real wait**: a caller who waits exactly that long is admitted. The sliding window used to return only the time until the next window starts when the current window alone was full, which was a lower bound and usually produced a second 429 (issue 007).
 - They set a **TTL** on every key so idle identities don't use memory forever.
 
 ### 9.1 How rule fields map to algorithm parameters
@@ -549,7 +551,7 @@ Build it first so you can **demonstrate** this flaw, then show the sliding windo
 ```lua
 -- fixed_window.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Fixed window (baseline, flawed at window edges on purpose). See docs/PRODUCT.md §9.3.
--- KEYS[1] = rl:{<ruleId>:<identity>}:fw
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:fw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
@@ -561,10 +563,20 @@ if now == 0 then
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
 
-local win   = math.floor(now / window)
-local data  = redis.call('HMGET', KEYS[1], 'win', 'count')
+local win    = math.floor(now / window)
+local data   = redis.call('HMGET', KEYS[1], 'win', 'count')
+local stored = tonumber(data[1])
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step): a window
+-- older than the stored one counts as the stored one. Without this the count reset to 0, and a full
+-- limit was admitted again each time the clock stepped back.
+if stored ~= nil and stored > win then
+  win = stored
+  now = math.max(now, win * window)
+end
+
 local count = 0
-if tonumber(data[1]) == win then count = tonumber(data[2]) end
+if stored == win then count = tonumber(data[2]) end
 
 local reset_ms = (win + 1) * window - now
 local allowed, retry_ms = 0, 0
@@ -591,7 +603,7 @@ The estimate assumes the previous window's requests were spread evenly. In pract
 ```lua
 -- sliding_window.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Sliding window counter (recommended default). See docs/PRODUCT.md §9.4.
--- KEYS[1] = rl:{<ruleId>:<identity>}:sw
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:sw
 -- ARGV[1] = limit, ARGV[2] = window_ms, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local limit  = tonumber(ARGV[1])
@@ -611,6 +623,14 @@ local data = redis.call('HMGET', KEYS[1], 'win', 'cur', 'prev')
 local win  = tonumber(data[1])
 local cur  = tonumber(data[2]) or 0
 local prev = tonumber(data[3]) or 0
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step): a window
+-- older than the stored one counts as the stored one. Without this the counts of a later window were
+-- used with an older window's weight, and the stored window index went backwards.
+if win ~= nil and win > w then
+  w = win
+  now = math.max(now, w * window)
+end
 
 if win == nil then            -- first request ever
   cur, prev = 0, 0
@@ -632,11 +652,18 @@ if estimate + cost <= limit + EPS then
   allowed = 1
 else
   local room = limit - cur - cost
-  if room < 0 or prev == 0 then
-    retry_ms = reset_ms                            -- lower bound: wait for next window
-  else
-    local t_needed = (1 - room / prev) * window    -- when prev * (1 - t/window) <= room
+  if room >= 0 and prev > 0 then
+    -- Blocked by the previous window's weight alone: wait until prev * (1 - t/window) <= room.
+    local t_needed = (1 - room / prev) * window
     retry_ms = math.max(1, math.ceil(t_needed - into))
+  elseif cost <= limit and cur > 0 then
+    -- The current window alone is full. In the next window it becomes prev, so the request still has
+    -- to wait for it to fade: cur * (1 - t/window) + cost <= limit, with t counted from that window's
+    -- start. (Waiting only until the next window starts was a lower bound: a second 429.)
+    local t_next = (1 - (limit - cost) / cur) * window
+    retry_ms = reset_ms + math.max(0, math.ceil(t_next))
+  else
+    retry_ms = reset_ms                            -- cost > limit: it can never fit
   end
 end
 
@@ -656,7 +683,7 @@ return { allowed, math.max(0, math.floor(limit - estimate)), retry_ms, reset_ms,
 ```lua
 -- token_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Token bucket with lazy refill. See docs/PRODUCT.md §9.5.
--- KEYS[1] = rl:{<ruleId>:<identity>}:tb
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:tb
 -- ARGV[1] = capacity, ARGV[2] = refill_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
@@ -678,7 +705,11 @@ if tokens == nil then
   tokens, ts = capacity, now
 end
 
-local elapsed = math.max(0, now - ts)
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the older time was stored as ts and the same interval was refilled twice.
+if now < ts then now = ts end
+
+local elapsed = now - ts
 tokens = math.min(capacity, tokens + (elapsed / 1000.0) * rate)
 
 local allowed, retry_ms = 0, 0
@@ -704,7 +735,7 @@ return { allowed, math.floor(tokens), retry_ms, reset_ms, now }
 ```lua
 -- leaky_bucket.lua  (apps/limiter-service/src/main/resources/lua/)
 -- Leaky bucket, meter variant. See docs/PRODUCT.md §9.6.
--- KEYS[1] = rl:{<ruleId>:<identity>}:lb
+-- KEYS[1] = rl:{<ruleUuid>:<identity>}:lb
 -- ARGV[1] = capacity, ARGV[2] = leak_per_sec, ARGV[3] = cost, ARGV[4] = now_ms (0 = use Redis TIME)
 -- Returns { allowed (0|1), remaining, retry_after_ms, reset_after_ms, now_ms }
 local capacity = tonumber(ARGV[1])
@@ -722,6 +753,10 @@ local EPS = 0.000001
 local data  = redis.call('HMGET', KEYS[1], 'level', 'ts')
 local level = tonumber(data[1]) or 0
 local ts    = tonumber(data[2]) or now
+
+-- Time never goes backwards for a key (failover to a replica with a slower clock, an NTP step). Without
+-- this, the level rose and the same interval later drained twice.
+if now < ts then now = ts end
 
 level = math.max(0, level - ((now - ts) / 1000.0) * rate)
 
@@ -813,6 +848,8 @@ CREATE TABLE rule_audit (
   at              TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX ON rule_audit (rule_id, at DESC);
+-- V2: GET /v1/audit?ruleId=<name> filters by the name stored in the diff, so history survives a delete
+CREATE INDEX ON rule_audit ((diff ->> 'rule'), at DESC, id DESC);
 ```
 
 Additions to the original guide's schema: `description`, `CHECK` constraints, `burst` on overrides, and `key_prefix`, `scope` and `last_used_at` on credentials. See §22 for the reasons.
@@ -829,10 +866,10 @@ The algorithm and the failure mode always come from the rule. Overrides only cha
 
 | Key / channel | Type | Contents | TTL |
 |---|---|---|---|
-| `rl:{<ruleId>:<identity>}:fw` | HASH | `win`, `count` | 2 × window |
-| `rl:{<ruleId>:<identity>}:sw` | HASH | `win`, `cur`, `prev` | 2 × window |
-| `rl:{<ruleId>:<identity>}:tb` | HASH | `tokens`, `ts` | 2 × time to refill |
-| `rl:{<ruleId>:<identity>}:lb` | HASH | `level`, `ts` | 2 × time to drain |
+| `rl:{<ruleUuid>:<identity>}:fw` | HASH | `win`, `count` | 2 × window |
+| `rl:{<ruleUuid>:<identity>}:sw` | HASH | `win`, `cur`, `prev` | 2 × window |
+| `rl:{<ruleUuid>:<identity>}:tb` | HASH | `tokens`, `ts` | 2 × time to refill |
+| `rl:{<ruleUuid>:<identity>}:lb` | HASH | `level`, `ts` | 2 × time to drain |
 | `sim:<uuid>:...` | HASH | simulator scratch keys | 60 s |
 | `rules.updated` | pub/sub channel | `{"ruleId":"...","version":8,"deleted":false}` | — |
 | `keys.revoked` | pub/sub channel | `{"keyHash":"<sha-256 hex>"}`: drops a revoked key from every node's cache at once | — |
@@ -912,10 +949,12 @@ All endpoints are JSON over HTTP. Authentication is `Authorization: Bearer <serv
 | Status | `error` | When |
 |---|---|---|
 | 400 | `invalid_request` | Bad identity, cost out of range, missing fields |
+| 400 | `cost_exceeds_limit` | `cost` is more than the rule's limit (windows) or burst/capacity (buckets) for this identity, so it could never be admitted. Retrying won't help |
 | 401 | `unauthorized` | Missing, unknown or revoked service key |
 | 403 | `forbidden` | Key lacks the needed scope |
 | 404 | `rule_not_found` | Unknown `ruleId` |
 | 409 | `rule_disabled` | Rule exists but is disabled (the SDK treats this as allow) |
+| 413 | `payload_too_large` | Request body over 64 KiB (`throttlekit.http.max-body-size`) |
 | 503 | `service_unavailable` | Redis (or, on a cold cache, Postgres) is unreachable. Phase 4 replaces the Redis case with the rule's failure policy |
 
 Error body shape (used by every endpoint):
@@ -1030,16 +1069,20 @@ pnpm add @yourscope/throttlekit-node
 
 | Option | Type | Default | Purpose |
 |---|---|---|---|
-| `baseUrl` | string | — | ThrottleKit URL |
+| `baseUrl` | string | — | ThrottleKit URL (a path prefix is kept) |
 | `apiKey` | string | — | Service key (scope `CHECK`) |
+| `client` | `ThrottleKitClient` | — | Instead of `baseUrl`/`apiKey`: share one connection pool between middlewares |
 | `ruleId` | string \| `(req) => string` | — | Rule to apply |
-| `identify` | `(req) => string` | `req.ip` | How to get the identity |
+| `identify` | `(req) => string \| undefined` | `req.ip` | How to get the identity. Missing identities share the bucket `"unknown"` |
 | `cost` | number \| `(req) => number` | `1` | Units per request |
 | `attributes` | `(req) => object` | — | E.g. `{ tier: req.user.plan }` |
 | `onError` | `"fail-open"` \| `"fail-closed"` | `"fail-open"` | When ThrottleKit is unreachable |
 | `timeoutMs` | number | `50` | Per-check timeout |
+| `connections` | number | `64` | Max keep-alive connections to ThrottleKit |
 | `headers` | boolean | `true` | Set `X-RateLimit-*` headers |
-| `onBlocked` | `(req, res, decision) => void` | sends 429 JSON | Custom block response |
+| `onBlocked` | `(req, res, decision) => void` | sends 429 JSON | Custom block response (`Retry-After` already set) |
+| `onLimiterError` | `(error, req) => void` | `console.warn`, max once per 10 s | Told when ThrottleKit couldn't decide |
+| `skip` | `(req) => boolean` | — | Don't rate-limit some requests (health checks) |
 
 **Behaviour**
 
@@ -1048,6 +1091,11 @@ pnpm add @yourscope/throttlekit-node
 - **Does not retry** `/v1/check` by default. A retry doubles latency, and the result would be stale by the time it arrives anyway.
 - When blocked, it sends `429` with `Retry-After = ceil(retryAfterMs / 1000)`.
 - With `onError: "fail-closed"`, it sends `503` with `Retry-After: 1`. The limiter is down, but the caller did not exceed anything.
+- `onError` also covers ThrottleKit answering with an error (unknown rule, bad key): fail-open would otherwise hide misconfiguration, so the cause always goes to `onLimiterError`.
+- `409 rule_disabled` is treated as **allow**, even with fail-closed: the rule was switched off on purpose.
+- Identities ThrottleKit wouldn't accept (over 128 characters, or other characters) are sent as `h:<sha256>`, so any header value works and can't cause a 400.
+- The decision is available to handlers as `res.locals.rateLimit`.
+- Requires **Node.js 22.19+** (undici 8). Node 20 reached end-of-life in April 2026.
 
 **Package build:** `tsup` produces `dist/index.js` (ESM), `dist/index.cjs`, `dist/index.d.ts` and `dist/index.d.cts`. `package.json` uses an `exports` map for both module systems. Versioning is handled with **Changesets**.
 
@@ -1055,10 +1103,14 @@ pnpm add @yourscope/throttlekit-node
 
 ### 12.3 Spring Boot Starter — `throttlekit-spring-boot-starter`
 
-**Dependency**
+**Dependency** (Maven)
 
-```kotlin
-implementation("dev.throttlekit:throttlekit-spring-boot-starter:0.1.0")
+```xml
+<dependency>
+    <groupId>dev.throttlekit</groupId>
+    <artifactId>throttlekit-spring-boot-starter</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
 ```
 
 **Config (`application.yml`)**
@@ -1066,25 +1118,59 @@ implementation("dev.throttlekit:throttlekit-spring-boot-starter:0.1.0")
 ```yaml
 throttlekit:
   base-url: http://localhost:8080
-  api-key: ${THROTTLEKIT_KEY}
-  on-error: fail-open        # fail-open | fail-closed
+  api-key: ${THROTTLEKIT_KEY}     # required; CHECK scope
+  on-error: fail-open             # fail-open | fail-closed
   timeout: 50ms
 ```
+
+| Property | Default | Purpose |
+|---|---|---|
+| `throttlekit.enabled` | `true` | Turn the starter off without removing it |
+| `throttlekit.base-url` | `http://localhost:8080` | ThrottleKit URL (a path prefix is kept) |
+| `throttlekit.api-key` | — | Service key with `CHECK` scope. **Startup fails without it**, with a message saying how to fix it |
+| `throttlekit.on-error` | `fail-open` | When ThrottleKit can't decide |
+| `throttlekit.timeout` | `50ms` | Per-check timeout |
+| `throttlekit.connect-timeout` | `1s` | TCP connect timeout |
+| `throttlekit.headers` | `true` | Set `X-RateLimit-*` headers |
+| `throttlekit.warm-up` | `true` | Warm the client up during startup, before the web server accepts requests (see below) |
 
 **Usage**
 
 ```java
-@RateLimit(rule = "payments-strict",
-           key  = "#request.getHeader('X-Api-Key')",
-           cost = 1)
+@RateLimit(rule = "payments-strict", key = "#request.getHeader('X-Api-Key')")
+@PostMapping("/payments")
+public Payment pay(@RequestBody PaymentRequest body) { ... }
+
+@RateLimit(rule = "exports", key = "#customerId", cost = 5, tier = "#request.getHeader('X-Plan')")
+@GetMapping("/customers/{customerId}/export")
+public Export export(@PathVariable String customerId) { ... }
 ```
+
+- `key` and `tier` are SpEL. Method parameters are available by name, and `#request` is **always** the current `HttpServletRequest`, even if the method doesn't take it. An empty `key` means the client's IP. A null or empty result shares the bucket `"unknown"`.
+- `@RateLimit` can go on a **controller class** to cover every handler; a method-level annotation wins.
+- The decision is on the request as attribute `throttlekit.decision` (`RateLimitAspect.DECISION_ATTRIBUTE`).
+
+**Behaviour** (the same as the Node SDK, §12.2)
+
+| Situation | Response |
+|---|---|
+| Allowed | Handler runs; `X-RateLimit-*` headers set |
+| Blocked | `429` + `Retry-After`, JSON `{ error: "rate_limited", message, retryAfterSeconds }` |
+| Rule disabled in ThrottleKit | Handler runs |
+| ThrottleKit unreachable, slow, or answering with an error | `on-error`: fail-open runs the handler; fail-closed answers `503` + `Retry-After: 1`. The cause goes to the `ThrottleKitErrorListener` (default: WARN log at most every 10 s) |
+| Broken SpEL expression | An application bug: the request fails, ThrottleKit isn't called |
+
+- Identities ThrottleKit wouldn't accept are sent as `h:<sha256>`, **byte-for-byte the same as the Node SDK** (checked), so one person maps to one bucket whichever SDK an app uses.
+- The 429/503 handler runs **before** the application's own `@ControllerAdvice`, so a catch-all `@ExceptionHandler(Exception.class)` can't turn a 429 into a 500.
+- **Warm-up:** on a freshly started JVM the first call to ThrottleKit takes ~100 ms (class loading, new connection), which exceeds the 50 ms timeout, so the first protected request would go through unlimited. During startup, *before* the web server starts, the starter sends one throwaway check (`{}`, which ThrottleKit answers with 400 and doesn't count). Measured: the first request sent the instant Tomcat started got a real decision on 3 of 3 cold starts.
 
 **How it works**
 
 - `ThrottleKitAutoConfiguration` is registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
-- It creates a `ThrottleKitClient` (Spring `RestClient` on the JDK `HttpClient`) and a `RateLimitAspect`.
-- The `@Around` aspect evaluates the SpEL `key` against the method's arguments, calls `/v1/check`, adds headers to the current `HttpServletResponse` and throws `RateLimitExceededException` when blocked. A bundled `@ControllerAdvice` maps that exception to a 429.
-- To use argument names in SpEL (`#request`), compile with `-parameters` (`spring-boot-starter-parent` does this by default).
+- Beans, each replaceable by defining your own: `ThrottleKitClient` (`RestClient` on the JDK `HttpClient`, HTTP/1.1 keep-alive, no retries), `RateLimitAspect`, `ThrottleKitErrorListener`, `RateLimitExceptionHandler`.
+- To use argument names in SpEL (`#customerId`), compile with `-parameters` (`spring-boot-starter-parent` does this by default).
+
+**Publishing:** `./mvnw -pl packages/spring-boot-starter -am install` puts it in Maven Local. For GitHub Packages, add a `distributionManagement` repository `https://maven.pkg.github.com/<owner>/<repo>` and a token with `write:packages` in `~/.m2/settings.xml`, then `./mvnw -pl packages/spring-boot-starter -am deploy`.
 
 ---
 
@@ -1102,17 +1188,43 @@ throttlekit:
 
 ### 13.2 Live view
 
+As built, during a k6 run (mixed traffic: normal callers, three bots, a login burst):
+
+![Dashboard live view](screenshots/dashboard-live.png)
+
+- The chart loads the last 15 minutes from `/stats/timeseries`, then adds one point per second from the SSE `tick`.
+- Tiles: allowed/s and throttled/s (10 s average), p50/p99 decision latency (60 s), and a degraded-decisions tile that appears only when the failure policy is active.
+- Health pills: limiter, Redis, circuit breaker and aggregator, from `/api/health`.
+- Top throttled: from the aggregator's per-minute heavy-hitter sketches (Space-Saving, bounded memory), filterable by rule.
+
+<details><summary>Original mockup</summary>
+
 ![Dashboard live view mockup](diagrams/dashboard-live.png)
+
+</details>
 
 ### 13.3 Rule editor
 
+As built: the `login` rule's draft switched to fixed window, simulating a boundary attack (30 requests over 10 s). The fixed window lets **20** through, twice the limit of 10. The same draft as a sliding window lets 10 through.
+
+![Rule editor and simulator](screenshots/dashboard-rule-editor.png)
+
+- Saves send `If-Match`, so a stale edit shows the 412 message instead of overwriting.
+- The simulator previews the form's **unsaved** values (`draft`), using the real Lua scripts and synthetic time under throwaway `sim:` keys. A new rule must be saved once before it can be simulated.
+- Below the editor: the rule's audit history.
+
+<details><summary>Original mockup</summary>
+
 ![Rule editor and simulator mockup](diagrams/dashboard-rule-editor.png)
+
+</details>
 
 ### 13.4 How the dashboard talks to the backend
 
 - The browser **never** holds a service key. Pages call Next.js **route handlers** (`app/api/...`), which run on the server and add the `ADMIN` key from an environment variable.
 - The live feed works the same way: `app/api/stream/route.ts` opens the aggregator's SSE and pipes it to the browser.
-- **v1 auth:** a single admin password from the environment, set in an HTTP-only session cookie. Proper user accounts are future work.
+- **v1 auth:** a single admin password (`DASHBOARD_PASSWORD`). Signing in sets an HMAC-signed, HTTP-only, `SameSite=Strict` cookie, valid for 12 hours (`SESSION_SECRET`, at least 16 characters; set `SESSION_COOKIE_SECURE=true` behind HTTPS). With `DASHBOARD_PASSWORD` empty there is no login and every page shows a warning banner: local development only. Proper user accounts (OIDC) are future work.
+- Every `/api/*` route handler checks the session before calling the limiter or aggregator.
 
 ---
 
@@ -1122,18 +1234,27 @@ throttlekit:
 
 ![Failure handling when Redis has a problem](diagrams/failure-handling.png)
 
-**Local fallback limiter:** a Caffeine-backed, in-memory token bucket on each node. It uses `limit ÷ throttlekit.fallback.node-count`, so a fleet of 3 nodes still roughly respects the limit while Redis is away. Fail-open therefore means "limited less precisely", not "not limited at all".
+**Local fallback limiter:** a Caffeine-backed, in-memory token bucket on each node, whatever the rule's algorithm. It uses `limit ÷ throttlekit.fallback.node-count` (capacity and refill rate, at least 1), so a fleet of 3 nodes still roughly respects the limit while Redis is away. Fail-open therefore means "limited less precisely", not "not limited at all". It measures time with a monotonic clock, and its buckets are dropped when the circuit closes again, so the next outage starts fresh.
+
+**While disconnected, Lettuce rejects commands instead of queueing them** (`DisconnectedBehavior.REJECT_COMMANDS`). Queueing would make every check wait out the timeout during an outage, then replay a flood of stale checks on reconnect. Lettuce still reconnects and re-subscribes pub/sub in the background.
+
+**The service starts even when Redis is down.** Scripts load on first use, and the pub/sub subscription is started after startup and retried with backoff (0.5 s → 30 s).
+
+**Measured** (`RedisChaosTest`, Redis really stopped and restarted behind Toxiproxy): `FAIL_OPEN` keeps answering from the fallback (4 of 5 allowed at limit 4), `FAIL_CLOSED` blocks with `retryAfterMs = 1000`, the circuit opens and shows in `/actuator/prometheus`, and recovery is automatic **1.1–3.3 s** after Redis is back. With 300 ms of injected latency, every check still answers in under 250 ms (50 ms script timeout, then the failure policy).
 
 ### 14.2 Resilience4j settings (starting values)
 
 | Setting | Value | Why |
 |---|---|---|
-| Redis call timeout | **50 ms** | Way above normal (~1 ms), way below user-noticeable |
-| Circuit breaker window | last **100** calls | |
-| Failure-rate threshold | **50 %** (slow calls > 50 ms count as failures) | |
-| Open-state wait | **5 s** | Stop hammering a sick Redis |
+| Script timeout (`EVAL`/`EVALSHA`) | **50 ms** (`throttlekit.redis.script-timeout`) | Way above normal (~1 ms), way below user-noticeable |
+| Other Redis commands | **1 s** (`spring.data.redis.timeout`) | Connection handshake, pub/sub, `SCRIPT LOAD`, `PUBLISH`. A 50 ms handshake timeout couldn't connect over a slightly slow network |
+| Circuit breaker window | last **5 s** (time-based), evaluated from **100** calls | Means the same at 500 and 15,000 checks/s. The first version used "last 100 calls": at 5k checks/s that is 20 ms, so a 1 s stall opened the circuit (ADR 0003) |
+| Failure-rate threshold | **50 %** of calls failed (timeout or error) | No slow-call rule: the 50 ms timeout already turns a slow Redis into failures, and calls that were slow *without* timing out were waiting in the JVM (cold start), not on Redis (ADR 0003) |
+| Open-state wait | **5 s**, then half-open automatically | Stop hammering a sick Redis; recover without waiting for traffic |
 | Half-open probes | **10** calls | Small probe avoids thundering herd on recovery |
-| Bulkhead (semaphore) | **500** concurrent Redis calls | Caps pile-up if Redis gets slow |
+| Bulkhead (semaphore) | **500** concurrent Redis calls, **outside** the breaker | Caps pile-up; the excess gets the failure policy. A full bulkhead is node overload, so it is **not** recorded as a Redis failure: when it was, a 2x overload spike opened the circuit and degraded ~100% of checks (ADR 0003) |
+| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`), then 300 real HTTP requests to itself and the whole decision path on throwaway rules, all before readiness (`throttlekit.warm-up.http-requests`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5. The first *authenticated* check took 190-240 ms (key lookup, JSON, controller, metrics); now median 20 ms, max 26 ms over 10 starts |
+| Health indicator | reports the circuit, **never DOWN** | An open circuit means degraded, not down: failing health would get healthy pods restarted during a Redis outage |
 
 ### 14.3 Failure catalogue
 
@@ -1161,11 +1282,13 @@ throttlekit:
 | Service keys | `tk_live_` + 43 random base62 characters (~256 bits). Stored as **SHA-256** (fine for high-entropy random keys and fast enough for the hot path; bcrypt would add ~50 ms per check). Validated keys are cached for 60 s, and a revocation is announced on `keys.revoked`, so it applies on every node at once. `last_used_at` is written at most once a minute per key, off the request thread. |
 | Key display | The full key is shown **once** at creation. After that, only `key_prefix` is shown. |
 | Scopes | `CHECK` keys can't change rules. `ADMIN` keys are only held by the dashboard server. |
-| Input validation | Identity charset and length, cost range, rule field `CHECK` constraints. Unknown JSON fields are rejected. |
-| Dashboard | Admin key stays server-side. HTTP-only, `SameSite=Strict` session cookie. |
+| Input validation | Identity charset and length, cost range (and `cost` ≤ the rule's limit: `cost_exceeds_limit`), rule field `CHECK` constraints. Unknown JSON fields are rejected. Request bodies over **64 KiB** get `413` before they are read (a 20 MB body used to be parsed in full first). |
+| Dashboard | Admin key stays server-side. HTTP-only, `SameSite=Strict` session cookie. Login guesses are limited to **5 failures per client and 30 in total per 15 minutes**, counting guesses still being checked, so parallel guesses can't all get through (in-process: one instance). Security headers: `frame-ancestors 'none'` / `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; no `X-Powered-By`. |
+| Aggregator | With `AGGREGATOR_TOKEN` set, `/stats/*` and `/stream` need `Authorization: Bearer <token>` (the dashboard's proxy sends it). `/health` and `/metrics` (counters and lag) stay open for probes and Prometheus. Without a token the port must be kept internal. |
+| Limiter management port | With `TK_MANAGEMENT_TOKEN` set, `/actuator/prometheus`, `/metrics` and `/circuitbreakers` need `Authorization: Bearer <token>` (Prometheus sends it with `authorization.credentials`); `/actuator/health/**` stays open for liveness and readiness probes. Without a token the port is open: keep it on an internal network (only Prometheus should reach it). |
 | Audit | Every rule change is written to `rule_audit` with actor and diff. |
 | Transport | Plain HTTP for local dev; TLS terminated at a proxy or ingress in any shared environment. |
-| Redis/Postgres | Not exposed outside the Docker network; passwords from env. |
+| Redis/Postgres | Not exposed outside the Docker network; passwords from env. In the bundled Compose files every port is published on `127.0.0.1` only, because Redis has no password and the dev keys are public. |
 
 ---
 
@@ -1176,14 +1299,17 @@ throttlekit:
 | Metric | Type | Labels |
 |---|---|---|
 | `throttlekit_decisions_total` | counter | `rule`, `outcome` (`allowed`/`blocked`), `degraded` |
-| `throttlekit_decision_seconds` | histogram | `rule`, `algorithm` |
+| `throttlekit_decision_seconds` | histogram | `rule`, `algorithm` (includes Redis or the fallback) |
 | `throttlekit_redis_seconds` | histogram | `script` |
-| `throttlekit_redis_errors_total` | counter | `reason` (`timeout`/`error`/`circuit_open`) |
+| `throttlekit_redis_errors_total` | counter | `reason` (`timeout`/`error`/`circuit_open`/`bulkhead_full`) |
 | `throttlekit_fallback_decisions_total` | counter | `rule`, `mode` |
-| `throttlekit_rule_cache_reloads_total` | counter | `reason` (`pubsub`/`expiry`/`miss`) |
-| `throttlekit_decision_events_dropped_total` | counter | — |
+| `throttlekit_rule_cache_reloads_total` | counter | `reason` (`load` = miss or periodic refresh, `pubsub` = change message) |
+| `cache_gets_total`, `cache_size`, … | (Caffeine) | `cache="rules"` |
+| `throttlekit_decision_events_dropped_total` | counter | — (queue full or Redis unavailable) |
+| `throttlekit_decision_events_written_total`, `_failed_total`, `throttlekit_decision_events_queued` | counter / gauge | — |
 | `resilience4j_circuitbreaker_state` | gauge | (from Resilience4j) |
-| `throttlekit_aggregator_lag_entries` | gauge | (aggregator: stream pending count) |
+| `throttlekit_aggregator_lag_entries` | gauge | (aggregator, `/metrics`: entries not yet delivered to the group, from `XINFO GROUPS`) |
+| `throttlekit_aggregator_events_total`, `_errors_total`, `_connected` | counter / gauge | (aggregator) |
 
 > Keep the label cardinality low. **Never** put `identity` in a Prometheus label, because millions of identities would mean millions of time series. Per-identity data lives only in the aggregator.
 
@@ -1210,7 +1336,14 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `spring.threads.virtual.enabled` | — | `true` |
 | `spring.datasource.url` | `DB_URL` | `jdbc:postgresql://localhost:5432/throttlekit` |
 | `spring.data.redis.url` | `REDIS_URL` | `redis://localhost:6379` |
-| `throttlekit.redis.timeout` | — | `50ms` |
+| `spring.data.redis.timeout` | — | `1s` (everything except the rate-limit scripts) |
+| `throttlekit.redis.script-timeout` | — | `50ms` (hot path: `EVAL`/`EVALSHA`) |
+| `throttlekit.redis.warm-up-calls` | — | `2000` (script calls before the web server starts; `0` turns it off) |
+| `throttlekit.warm-up.http-requests` | — | `300` (requests the node sends to itself before reporting ready; `0` turns it off) |
+| `throttlekit.redis.share-connection` | — | `true` (one multiplexed connection for the hot path; `false` borrows pooled connections per command. Measured: the pool was clearly worse, see design.md) |
+| `throttlekit.http.max-body-size` | — | `64KB` (larger request bodies get `413`) |
+| `throttlekit.management.token` | `TK_MANAGEMENT_TOKEN` | empty: open. If set, the actuator endpoints except health need it as a bearer token |
+| `server.tomcat.accept-count` | — | `1000` (listen backlog; the default 100 refused connections under a load test) |
 | `throttlekit.rules.cache-ttl` | — | `60s` |
 | `throttlekit.fallback.node-count` | `TK_NODE_COUNT` | `1` |
 | `throttlekit.events.queue-size` | — | `10000` |
@@ -1225,13 +1358,17 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `REDIS_URL` | `redis://localhost:6379` |
 | `STREAM_KEY` / `CONSUMER_GROUP` | `decisions` / `aggregator` |
 | `RETENTION_MINUTES` | `15` |
+| `AGGREGATOR_TOKEN` | empty: open. If set, `/stats/*` and `/stream` need it as a bearer token |
 
 ### 17.3 Dashboard
 
 | Env | Purpose |
 |---|---|
 | `LIMITER_URL` | e.g. `http://localhost:8080` |
+| `LIMITER_MANAGEMENT_URL` | e.g. `http://localhost:8081` (actuator health; was guessed from `LIMITER_URL` before, issue 008) |
 | `AGGREGATOR_URL` | e.g. `http://localhost:8090` |
+| `AGGREGATOR_TOKEN` | Bearer token sent to the aggregator (same value as the aggregator's) |
+| `GRAFANA_URL` | Link on the Settings page |
 | `TK_ADMIN_KEY` | ADMIN-scope service key (server-side only) |
 | `DASHBOARD_PASSWORD` | v1 login |
 | `SESSION_SECRET` | Cookie signing |
@@ -1358,7 +1495,7 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 - [x] Empty `apps/limiter-service` (Spring Boot parent; Web, Actuator, JDBC, Flyway, Postgres, Data Redis, Validation)
 - [x] Empty `apps/aggregator`, `apps/dashboard` (`create-next-app`), `packages/sdk-node`, `packages/contracts`, `packages/spring-boot-starter`
 - [x] `deploy/docker-compose.yml`
-- [x] GitHub Actions CI with `java` and `node` jobs *(written, parked in `docs/ci/` until a token with `workflow` scope is used)*
+- [x] GitHub Actions CI with `java`, `node`, `contracts` and `docker` jobs *(`.github/workflows/ci.yml`; pushing it needs a token with the `workflow` scope)*
 
 **Done when:** `pnpm infra:up` starts the infrastructure, `pnpm build` builds every module and CI is green.
 
@@ -1400,45 +1537,53 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 ### Phase 4 — Failure policy and resilience (weeks 2–3)
 
-- [ ] Resilience4j timeout + circuit breaker + bulkhead around Redis (§14.2)
-- [ ] `failure_mode` handling + `degraded` flag
-- [ ] Local fallback limiter
-- [ ] Chaos test (stop the Redis container) and Toxiproxy latency test
-- [ ] Micrometer metrics (§16.1)
+- [x] Resilience4j timeout + circuit breaker + bulkhead around Redis (§14.2)
+- [x] `failure_mode` handling + `degraded` flag
+- [x] Local fallback limiter
+- [x] Chaos test (stop the Redis container) and Toxiproxy latency test
+- [x] Micrometer metrics (§16.1)
 
 **Done when:** killing Redis gives exactly the configured behaviour, recovery is automatic and the circuit state shows up in metrics.
 
+**Result:** ✅ `RedisChaosTest` stops and restarts a real Redis container behind Toxiproxy: `FAIL_OPEN` limits locally, `FAIL_CLOSED` blocks with a 1 s retry, the open circuit appears in `/actuator/prometheus` (health stays up), and recovery is automatic 1.1–3.3 s after Redis returns. 300 ms of injected latency is cut to under 250 ms per check. 99 tests in `limiter-service`.
+
 ### Phase 5 — Node SDK (week 3)
 
-- [ ] `ThrottleKitClient` (undici pool, timeout) using generated contract types
-- [ ] `throttle()` Express middleware (§12.2)
-- [ ] Vitest tests with a mock server
-- [ ] `tsup` dual build, `exports` map, README
-- [ ] `examples/express-demo`
-- [ ] Changesets; `npm pack` locally, then publish scoped with `--access public`
+- [x] `ThrottleKitClient` (undici pool, timeout) using generated contract types
+- [x] `throttle()` Express middleware (§12.2)
+- [x] Vitest tests with a mock server
+- [x] `tsup` dual build, `exports` map, README
+- [x] `examples/express-demo`
+- [x] Changesets; `npm pack` locally, then publish scoped with `--access public` *(packed and installed into a fresh app; publishing is your step: rename `@yourscope` first)*
 
 **Done when:** a fresh Express app adds rate limiting with **one install and one middleware**.
 
+**Result:** ✅ The packed tarball (13.5 KB; `dist/`, README, `package.json`; only dependency `undici`) was installed into a new npm project outside the monorepo. A 12-line Express app using `throttle()` ran against the **real** limiter: 5 requests allowed, then `429` with `Retry-After`; another caller unaffected. 28 Vitest tests (client + middleware against a mock server). Found along the way: the limiter's very first check after startup took over 50 ms, so that one request failed open (issue 017).
+
 ### Phase 6 — Spring Boot starter (week 3)
 
-- [ ] `@RateLimit`, `RateLimitAspect` with SpEL, `ThrottleKitProperties`
-- [ ] Auto-configuration + `AutoConfiguration.imports`
-- [ ] `@ControllerAdvice` → 429
-- [ ] `examples/spring-demo`
-- [ ] Publish to Maven Local, then GitHub Packages
+- [x] `@RateLimit`, `RateLimitAspect` with SpEL, `ThrottleKitProperties`
+- [x] Auto-configuration + `AutoConfiguration.imports`
+- [x] `@ControllerAdvice` → 429
+- [x] `examples/spring-demo`
+- [x] Publish to Maven Local, then GitHub Packages *(Maven Local done; GitHub Packages needs your token: steps in §12.3)*
 
 **Done when:** a second Spring app is protected with **only a dependency and an annotation**.
 
+**Result:** ✅ A new Spring Boot project outside the monorepo, with the starter from Maven Local as its only extra dependency and one `@RateLimit` on its controller, ran against the **real** limiter: 5 requests allowed, then `429` with `Retry-After`; another caller unaffected. 23 starter tests (MVC integration tests against a mock ThrottleKit, auto-configuration tests). Identity hashing is byte-for-byte the same as the Node SDK (checked with ASCII and Unicode input). Found along the way: a body-read timeout was mislabelled as an invalid response, and the first request after each app start timed out on a cold JVM. Both are fixed (classification fix, warm-up before the web server starts).
+
 ### Phase 7 — Metrics pipeline and dashboard (week 4)
 
-- [ ] Limiter: bounded in-memory queue → background batch `XADD` (pipelined) → drop on overflow
-- [ ] Aggregator: `XREADGROUP` consumer, `XACK`, per-second rollups, top-K per rule, 15-minute ring buffer
-- [ ] Aggregator HTTP: `/stats/*` + `/stream` SSE
-- [ ] Dashboard: Live, Rules (list/editor/simulator/audit), Keys, Settings
-- [ ] `POST /v1/rules/{name}/simulate` using real scripts with synthetic `now`
-- [ ] Grafana dashboards provisioned
+- [x] Limiter: bounded in-memory queue → background batch `XADD` (pipelined) → drop on overflow
+- [x] Aggregator: `XREADGROUP` consumer, `XACK`, per-second rollups, top-K per rule, 15-minute ring buffer
+- [x] Aggregator HTTP: `/stats/*` + `/stream` SSE
+- [x] Dashboard: Live, Rules (list/editor/simulator/audit), Keys, Settings
+- [x] `POST /v1/rules/{name}/simulate` using real scripts with synthetic `now`
+- [x] Grafana dashboards provisioned
 
 **Done when:** the dashboard matches §13 and updates live while k6 is running.
+
+**Result:** ✅ Full stack (limiter jar, aggregator, production dashboard build, Redis and Postgres) under a mixed k6 load (`deploy/k6/demo-mixed.js`): the Live view updated every second over SSE, showing ~1,500 allowed/s and up to ~550 throttled/s, with the three bots at the top of "top throttled" (screenshot in §13.2). In the editor, the simulator showed the boundary attack letting 20 through on a fixed window and 10 on a sliding window. Tests: 113 in `limiter-service`, 17 in the aggregator (including real-Redis consumer tests).
 
 ### Phase 8 — Performance and hardening (weeks 4–5)
 
@@ -1488,7 +1633,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 |---|---|---|
 | D1 | **Spring MVC + virtual threads + Lettuce sync API**, not WebFlux | Simple blocking code, near-reactive throughput on Java 21, far easier to debug and profile |
 | D2 | **Every algorithm uses one Redis HASH key**; window identity is stored *inside* the hash | Scripts never build key names inside Lua (that is unsafe on Redis Cluster), and the time source stays in Redis |
-| D3 | **Key format `rl:{<ruleId>:<identity>}:<algo>`** | Hash tag for cluster-readiness; algorithm suffix avoids reading the old state shape after an algorithm change |
+| D3 | **Key format `rl:{<ruleUuid>:<identity>}:<algo>`** | Hash tag for cluster-readiness; algorithm suffix avoids reading the old state shape after an algorithm change. The rule's **UUID**, not its name, so a rule that is deleted and created again under the same name starts with fresh counters instead of inheriting throttled identities |
 | D4 | **All scripts return `{allowed, remaining, retry_ms, reset_ms, now_ms}`** | One mapping path in Java. `now_ms` lets `resetAt` come from Redis' clock |
 | D5 | **Optional `now` argument** in scripts, used only by the simulator and tests | Deterministic tests and a faithful simulator, while production always uses Redis `TIME` |
 | D6 | **Rule `name` is the public, immutable `ruleId`** | Human-readable in code (`ruleId: "payments-strict"`); UUID stays internal |
@@ -1500,9 +1645,14 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D12 | **pnpm + Turborepo for TS, Maven for Java** | Each ecosystem uses its native tool; Turborepo drives Maven through tiny `package.json` scripts |
 | D13 | **OpenAPI spec in `packages/contracts` as the API source of truth** | The SDK, the dashboard and the service can't drift apart silently |
 | D14 | **SDK does not retry `/v1/check`** | A retry doubles latency on the hot path for little benefit |
-| D15 | **Spring Boot 3.5.x, not 4.x** | Matches the stack in the original guide (Boot 3 + `resilience4j-spring-boot3`). 4.x is now current and 3.5 is near or past its OSS support end (check spring.io/projects/spring-boot#support), so plan an upgrade (Jackson 3, modular starters) as a later milestone |
+| D15 | **Spring Boot 4.2** (was 3.5 until Phase 8) | v1 started on 3.5 to match the original guide, but 3.5 is past its open-source support window and Boot 4 was released with a Resilience4j module (`resilience4j-spring-boot4`). Upgraded once everything else was green, as its own change: Jackson 3, modular starters, Testcontainers 2 (ADR 0004, supersedes ADR 0002) |
 | D16 | **TypeScript 5.9 and ESLint 9** | Newest versions that every tool in the repo (openapi-typescript, typescript-eslint, eslint-config-next) supports today |
 | D17 | **10⁻⁶ tolerance (`EPS`) in Lua admission checks** | Float refill maths must not block a request that exactly fits. Retrying after exactly `retryAfterMs` must succeed. The error allowed is microseconds of early admission |
+| D18 | **Two Redis timeouts: 50 ms for scripts, 1 s for everything else** | One 50 ms timeout also applied to the connection handshake, so a slightly slow network could never connect. Found by the chaos test |
+| D19 | **Lettuce rejects commands while disconnected** | Queued commands would make each check wait out the timeout, then replay stale checks on reconnect |
+| D20 | **Pub/sub subscribes after startup, with retries** | A Spring-managed listener container fails startup when Redis is down, although the data plane works without Redis |
+| D21 | **Node SDK requires Node.js 22.19+** | undici 8 needs it, and Node 20 is end-of-life (April 2026) |
+| D22 | **Starter warms its client up before the web server starts** | The first call on a cold JVM took ~100 ms, over the 50 ms timeout, so every app restart let the first protected request through unlimited |
 
 ---
 

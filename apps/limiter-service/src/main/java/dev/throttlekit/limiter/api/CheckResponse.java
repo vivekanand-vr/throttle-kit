@@ -6,7 +6,7 @@ import dev.throttlekit.limiter.algorithm.Decision;
 public record CheckResponse(boolean allowed, long limit, long remaining, long resetAt, long retryAfterMs,
                             long ruleVersion, boolean degraded) {
 
-    static CheckResponse from(Decision d) {
+    public static CheckResponse from(Decision d) {
         return new CheckResponse(d.allowed(), d.limit(), d.remaining(), d.resetAtEpochSeconds(), d.retryAfterMs(),
                 d.ruleVersion(), d.degraded());
     }

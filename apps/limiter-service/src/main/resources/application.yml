@@ -1,6 +1,10 @@
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  tomcat:
+    # Listen backlog. The default (100) overflowed when a load generator opened a few hundred
+    # keep-alive connections at once: those clients got "connection refused" (docs/benchmarks.md).
+    accept-count: 1000
 
 spring:
   application:
@@ -18,12 +22,27 @@ spring:
   data:
     redis:
       url: ${REDIS_URL:redis://localhost:6379}
-      timeout: 200ms
+      # Default for everything that isn't a rate-limit script: connection handshake, pub/sub, SCRIPT LOAD,
+      # PUBLISH. The hot path has its own, much shorter timeout: throttlekit.redis.script-timeout.
+      timeout: 1s
+      connect-timeout: 500ms
+      lettuce:
+        # Regular commands keep sharing one multiplexed connection; only pipelines (decision-event
+        # batches) borrow from this pool. Without a pool, each pipeline opened a new TCP connection:
+        # 25,000+ connects in a 4-minute load test.
+        pool:
+          enabled: true
+          max-active: 4
+          max-idle: 4
+          min-idle: 1
   jackson:
     deserialization:
       fail-on-unknown-properties: true
 
 management:
+  health:
+    circuitbreakers:
+      enabled: true
   server:
     port: ${MANAGEMENT_PORT:8081}
   endpoints:
@@ -47,26 +66,42 @@ resilience4j:
   circuitbreaker:
     instances:
       redis:
-        sliding-window-size: 100
+        # Time-based, not "last 100 calls": at 5k checks/s, 100 calls is 20 ms, so a one-second stall
+        # opened the circuit and sent 5 s of traffic (~25k checks) to the failure policy. Over 5 s,
+        # a short stall stays under the threshold; a real outage still opens it in ~2-3 s.
+        sliding-window-type: TIME_BASED
+        sliding-window-size: 5
+        minimum-number-of-calls: 100
         failure-rate-threshold: 50
-        slow-call-duration-threshold: 50ms
-        slow-call-rate-threshold: 50
+        # No slow-call rule. Every script call already has a 50 ms timeout, and a timeout counts as a
+        # failure, so a slow Redis is caught there. What the rule caught instead was the JVM: on a cold
+        # start, 238 of 362 calls took > 50 ms without timing out (class loading and JIT delaying virtual
+        # threads), and that opened the circuit on a healthy Redis.
+        slow-call-rate-threshold: 100
         wait-duration-in-open-state: 5s
+        automatic-transition-from-open-to-half-open-enabled: true
         permitted-number-of-calls-in-half-open-state: 10
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
         register-health-indicator: true
+        # An open circuit means "degraded", not "down": checks still answer via the failure policy,
+        # so don't fail /actuator/health (which would get healthy pods restarted during a Redis outage).
+        allow-health-indicator-to-fail: false
   bulkhead:
     instances:
       redis:
         max-concurrent-calls: 500
         max-wait-duration: 0
-  timelimiter:
-    instances:
-      redis:
-        timeout-duration: 50ms
 
 throttlekit:
+  management:
+    # If set, /actuator/prometheus, /metrics and /circuitbreakers need "Authorization: Bearer <token>" (issue 019).
+    # /actuator/health stays open for probes. Empty: open, so keep port 8081 on an internal network.
+    token: ${TK_MANAGEMENT_TOKEN:}
   redis:
-    timeout: 50ms
+    # Per-call timeout for EVAL/EVALSHA (docs/PRODUCT.md §14.2). A timed-out check falls back to the
+    # rule's failure policy, so keep this well below what callers would notice.
+    script-timeout: 50ms
   rules:
     cache-ttl: 60s
     idle-eviction: 1h
@@ -78,6 +113,8 @@ throttlekit:
     queue-size: 10000
     stream-maxlen: 1000000
     stream-key: decisions
+    batch-size: 500
+    node-id: ${TK_NODE_ID:}   # empty: HOSTNAME, else COMPUTERNAME, else random
   bootstrap-admin-key: ${TK_BOOTSTRAP_ADMIN_KEY:}
 
 logging:

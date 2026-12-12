@@ -8,7 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import dev.throttlekit.limiter.support.TestApi.Response;
 
@@ -29,21 +29,21 @@ class RuleApiTest extends ApiTestBase {
         assertThat(created.header("Location")).isEqualTo("/v1/rules/" + name);
         assertThat(created.header("ETag")).isEqualTo("\"1\"");
         JsonNode rule = created.body();
-        assertThat(rule.path("name").asText()).isEqualTo(name);
-        assertThat(rule.path("algorithm").asText()).isEqualTo("TOKEN_BUCKET");
+        assertThat(rule.path("name").asString()).isEqualTo(name);
+        assertThat(rule.path("algorithm").asString()).isEqualTo("TOKEN_BUCKET");
         assertThat(rule.path("burst").asInt()).isEqualTo(20);
         assertThat(rule.path("enabled").asBoolean()).as("enabled defaults to true").isTrue();
         assertThat(rule.path("version").asLong()).isEqualTo(1);
-        assertThat(rule.path("overrides").get(0).path("match").asText()).isEqualTo("tier:enterprise");
-        assertThat(rule.path("id").asText()).isNotBlank();
-        assertThat(rule.path("createdAt").asText()).isNotBlank();
+        assertThat(rule.path("overrides").get(0).path("match").asString()).isEqualTo("tier:enterprise");
+        assertThat(rule.path("id").asString()).isNotBlank();
+        assertThat(rule.path("createdAt").asString()).isNotBlank();
 
         Response fetched = api.get("/v1/rules/" + name, ADMIN_KEY);
         assertThat(fetched.status()).isEqualTo(200);
         assertThat(fetched.body().path("limitCount").asInt()).isEqualTo(100);
 
         Response all = api.get("/v1/rules", ADMIN_KEY);
-        assertThat(all.body().findValuesAsText("name")).contains(name);
+        assertThat(all.body().findValuesAsString("name")).contains(name);
     }
 
     @Test
@@ -112,7 +112,7 @@ class RuleApiTest extends ApiTestBase {
 
         Response rename = api.put("/v1/rules/" + name, ADMIN_KEY, rule(name + "-x", "SLIDING_WINDOW", 300, 60), Map.of());
         assertThat(rename.status()).isEqualTo(400);
-        assertThat(rename.body().path("message").asText()).contains("can't be changed");
+        assertThat(rename.body().path("message").asString()).contains("can't be changed");
 
         assertThat(api.put("/v1/rules/" + uniqueName("missing"), ADMIN_KEY, rule("x", "FIXED_WINDOW", 1, 1), Map.of())
                 .status()).isEqualTo(400); // name mismatch is checked first
@@ -136,8 +136,8 @@ class RuleApiTest extends ApiTestBase {
         assertThat(gone.error()).isEqualTo("rule_not_found");
 
         JsonNode audit = api.get("/v1/audit?ruleId=" + name, ADMIN_KEY).body();
-        assertThat(audit.findValuesAsText("action")).containsExactly("DELETED", "DISABLED", "UPDATED", "CREATED");
-        assertThat(audit.findValuesAsText("actor")).containsOnly("bootstrap-admin");
+        assertThat(audit.findValuesAsString("action")).containsExactly("DELETED", "DISABLED", "UPDATED", "CREATED");
+        assertThat(audit.findValuesAsString("actor")).containsOnly("bootstrap-admin");
         JsonNode updated = audit.get(2).path("diff");
         assertThat(updated.path("limitCount").get(0).asInt()).isEqualTo(10);
         assertThat(updated.path("limitCount").get(1).asInt()).isEqualTo(20);
@@ -152,12 +152,12 @@ class RuleApiTest extends ApiTestBase {
 
         assertThat(missing.status()).isEqualTo(404);
         assertThat(missing.header("X-Request-Id")).isEqualTo("trace-abc-123");
-        assertThat(missing.body().path("requestId").asText()).isEqualTo("trace-abc-123");
+        assertThat(missing.body().path("requestId").asString()).isEqualTo("trace-abc-123");
     }
 
     private static void assertInvalid(Response response, String messageFragment) {
         assertThat(response.status()).as(response.toString()).isEqualTo(400);
         assertThat(response.error()).isEqualTo("invalid_request");
-        assertThat(response.body().path("message").asText()).contains(messageFragment);
+        assertThat(response.body().path("message").asString()).contains(messageFragment);
     }
 }

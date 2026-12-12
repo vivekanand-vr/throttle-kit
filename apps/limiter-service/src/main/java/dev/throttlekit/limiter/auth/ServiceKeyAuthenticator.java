@@ -1,6 +1,7 @@
 package dev.throttlekit.limiter.auth;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,8 +13,8 @@ import org.springframework.stereotype.Component;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import dev.throttlekit.limiter.config.ThrottleKitProperties;
 import dev.throttlekit.limiter.messaging.ChannelSubscriber;
@@ -55,6 +56,19 @@ public class ServiceKeyAuthenticator implements ChannelSubscriber {
         return key;
     }
 
+    /**
+     * Makes {@code secret} a valid CHECK key in this node's memory only (never stored), so the start-up warm-up
+     * can send real requests through the whole HTTP stack. Pair with {@link #forget(String)} (issue 017).
+     */
+    public void admitForWarmUp(String secret) {
+        byHash.put(ServiceKeys.hash(secret), Optional.of(new ServiceKey(UUID.randomUUID(), "warm-up",
+                "warm-up", KeyScope.CHECK, Instant.now(), null, null)));
+    }
+
+    public void forget(String secret) {
+        byHash.invalidate(ServiceKeys.hash(secret));
+    }
+
     /** Drops a revoked key from this node's cache. */
     public void evict(String keyHash) {
         byHash.invalidate(keyHash);
@@ -68,8 +82,8 @@ public class ServiceKeyAuthenticator implements ChannelSubscriber {
     @Override
     public void onMessage(String payload) {
         try {
-            evict(json.readTree(payload).path("keyHash").asText());
-        } catch (JsonProcessingException e) {
+            evict(json.readTree(payload).path("keyHash").asString());
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("not JSON", e);
         }
     }

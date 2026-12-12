@@ -3,6 +3,8 @@ package dev.throttlekit.limiter.algorithm.lua;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
@@ -12,6 +14,9 @@ import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 
 /**
  * Runs Lua scripts with {@code EVALSHA}, so only the 40-character digest travels on every call.
@@ -26,10 +31,13 @@ public class LuaScriptExecutor {
     private static final Logger log = LoggerFactory.getLogger(LuaScriptExecutor.class);
 
     private final StringRedisTemplate redis;
+    private final MeterRegistry meters;
+    private final Map<String, Timer> timers = new ConcurrentHashMap<>();
     private final AtomicLong noScriptReloads = new AtomicLong();
 
-    public LuaScriptExecutor(StringRedisTemplate redis) {
+    public LuaScriptExecutor(StringRedisTemplate redis, MeterRegistry meters) {
         this.redis = redis;
+        this.meters = meters;
     }
 
     /**
@@ -44,6 +52,7 @@ public class LuaScriptExecutor {
             keysAndArgs[i + 1] = args.get(i).getBytes(StandardCharsets.UTF_8);
         }
 
+        Timer.Sample sample = Timer.start();
         try {
             return evalSha(script, keysAndArgs);
         } catch (RuntimeException e) {
@@ -54,7 +63,16 @@ public class LuaScriptExecutor {
             log.info("Redis replied NOSCRIPT for {}; reloading it", script);
             load(script);
             return evalSha(script, keysAndArgs);
+        } finally {
+            sample.stop(timer(script));
         }
+    }
+
+    private Timer timer(LuaScript script) {
+        return timers.computeIfAbsent(script.name(), name -> Timer.builder("throttlekit.redis")
+                .description("Redis round trip for one rate-limit script, including NOSCRIPT reloads")
+                .tag("script", name)
+                .register(meters));
     }
 
     /** Loads a script into Redis' script cache. Safe to call repeatedly. */

@@ -1,11 +1,13 @@
 # Infrastructure for local development:  pnpm infra:up
+# Every port is published on 127.0.0.1 only: Redis has no password and the dev keys are public, so
+# none of this may be reachable from the LAN (docs/PRODUCT.md §15).
 name: throttlekit
 
 services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-ttl", "--appendonly", "no"]
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -18,7 +20,7 @@ services:
       POSTGRES_DB: throttlekit
       POSTGRES_USER: throttlekit
       POSTGRES_PASSWORD: throttlekit
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U throttlekit -d throttlekit"]
@@ -31,13 +33,13 @@ services:
     image: ghcr.io/shopify/toxiproxy:2.12.0
     command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
     volumes: ["./toxiproxy/toxiproxy.json:/config/toxiproxy.json:ro"]
-    ports: ["8474:8474", "26379:26379"]
+    ports: ["127.0.0.1:8474:8474", "127.0.0.1:26379:26379"]
     depends_on: [redis]
 
   prometheus:
     image: prom/prometheus:v3.5.0
     volumes: ["./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
-    ports: ["9090:9090"]
+    ports: ["127.0.0.1:9090:9090"]
     extra_hosts: ["host.docker.internal:host-gateway"]
 
   grafana:
@@ -49,7 +51,7 @@ services:
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["3001:3000"]
+    ports: ["127.0.0.1:3001:3000"]
     depends_on: [prometheus]
 
 volumes:

@@ -16,6 +16,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import dev.throttlekit.limiter.algorithm.lua.LuaScriptExecutor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -48,7 +49,7 @@ class AlgorithmBoundsPropertiesTest {
                 new RedisStandaloneConfiguration(REDIS.getHost(), REDIS.getMappedPort(6379)));
         factory.afterPropertiesSet();
         factory.start();
-        LuaScriptExecutor executor = new LuaScriptExecutor(new StringRedisTemplate(factory));
+        LuaScriptExecutor executor = new LuaScriptExecutor(new StringRedisTemplate(factory), new SimpleMeterRegistry());
         ALGORITHMS = Map.of(
                 Algorithm.FIXED_WINDOW, new FixedWindowAlgorithm(executor),
                 Algorithm.SLIDING_WINDOW, new SlidingWindowAlgorithm(executor),
@@ -56,19 +57,29 @@ class AlgorithmBoundsPropertiesTest {
                 Algorithm.LEAKY_BUCKET, new LeakyBucketAlgorithm(executor));
     }
 
-    /** One request: wait {@code gapMs} after the previous one, then ask for {@code cost} units. */
+    /**
+     * One request: {@code gapMs} after the previous one, then {@code cost} units. A negative gap is the
+     * clock stepping back (failover to a replica with a slower clock, an NTP correction).
+     */
     record Step(int gapMs, int cost) {}
 
-    /** What happened to one request. */
-    record Outcome(long at, int cost, Decision decision) {}
+    /**
+     * What happened to one request. {@code at} is the time the caller sent; {@code effectiveAt} is the
+     * latest time seen so far, which is what a key's counters are allowed to believe (issue 001).
+     */
+    record Outcome(long at, long effectiveAt, int cost, Decision decision) {}
 
-    /** Gaps cluster around 0 (bursts), short pauses and long pauses, so window edges get hit often. */
+    /**
+     * Gaps cluster around 0 (bursts), short pauses and long pauses, so window edges get hit often. About
+     * 1 in 15 steps moves the clock backwards by up to 5 s.
+     */
     @Provide
     Arbitrary<List<Step>> timeline() {
         Arbitrary<Integer> gap = Arbitraries.frequencyOf(
                 Tuple.of(4, Arbitraries.just(0)),
                 Tuple.of(4, Arbitraries.integers().between(1, 250)),
-                Tuple.of(2, Arbitraries.integers().between(250, 6_000)));
+                Tuple.of(2, Arbitraries.integers().between(250, 6_000)),
+                Tuple.of(1, Arbitraries.integers().between(-5_000, -1)));
         Arbitrary<Integer> cost = Arbitraries.frequencyOf(
                 Tuple.of(6, Arbitraries.just(1)),
                 Tuple.of(1, Arbitraries.integers().between(2, 4)));
@@ -113,10 +124,12 @@ class AlgorithmBoundsPropertiesTest {
         List<Outcome> admitted = admitted(outcomes);
         for (Outcome start : admitted) {
             long inSpan = admitted.stream()
-                    .filter(o -> o.at() >= start.at() && o.at() < start.at() + w)
+                    .filter(o -> o.effectiveAt() >= start.effectiveAt() && o.effectiveAt() < start.effectiveAt() + w)
                     .mapToLong(Outcome::cost).sum();
             assertThat(inSpan).isLessThanOrEqualTo(2L * limitCount);
         }
+        // Issue 007: a blocked caller who waits exactly retryAfterMs is admitted, not blocked again.
+        assertBlockedCallerSucceedsAfterRetry(limit, id, outcomes, limitCount);
     }
 
     // ---------------------------------------------------------------- buckets
@@ -160,10 +173,13 @@ class AlgorithmBoundsPropertiesTest {
     private static List<Outcome> run(EffectiveLimit limit, String identity, List<Step> steps) {
         RateLimitAlgorithm algorithm = ALGORITHMS.get(limit.algorithm());
         long now = T0 + 1;
+        long latest = Long.MIN_VALUE; // the latest time the key has seen: nothing, until the first request
         List<Outcome> outcomes = new ArrayList<>(steps.size());
         for (Step step : steps) {
             now += step.gapMs();
-            outcomes.add(new Outcome(now, step.cost(), algorithm.checkAt(limit, identity, step.cost(), now)));
+            latest = Math.max(latest, now);
+            outcomes.add(new Outcome(now, latest, step.cost(),
+                    algorithm.checkAt(limit, identity, step.cost(), now)));
         }
         return outcomes;
     }
@@ -191,7 +207,7 @@ class AlgorithmBoundsPropertiesTest {
             long sum = 0;
             for (int j = i; j < admitted.size(); j++) {
                 sum += admitted.get(j).cost();
-                double bound = capacity + ratePerMs * (admitted.get(j).at() - admitted.get(i).at());
+                double bound = capacity + ratePerMs * (admitted.get(j).effectiveAt() - admitted.get(i).effectiveAt());
                 assertThat((double) sum).as("requests %d..%d", i, j).isLessThanOrEqualTo(bound + 1e-5);
             }
         }
@@ -208,14 +224,14 @@ class AlgorithmBoundsPropertiesTest {
             return;
         }
         Decision retry = ALGORITHMS.get(limit.algorithm())
-                .checkAt(limit, identity, last.cost(), last.at() + last.decision().retryAfterMs());
+                .checkAt(limit, identity, last.cost(), last.effectiveAt() + last.decision().retryAfterMs());
         assertThat(retry.allowed()).as("retry after %d ms", last.decision().retryAfterMs()).isTrue();
     }
 
     private static Map<Long, Long> perFixedWindow(List<Outcome> outcomes, long windowMillis) {
         Map<Long, Long> counts = new TreeMap<>();
         for (Outcome o : admitted(outcomes)) {
-            counts.merge(Math.floorDiv(o.at(), windowMillis), (long) o.cost(), Long::sum);
+            counts.merge(Math.floorDiv(o.effectiveAt(), windowMillis), (long) o.cost(), Long::sum);
         }
         return counts;
     }

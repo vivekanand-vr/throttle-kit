@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import dev.throttlekit.limiter.LimiterApplication;
@@ -111,11 +111,11 @@ class RulePropagationTest extends ApiTestBase {
     @DisplayName("a key revoked on node A is rejected by node B within 1 s")
     void revocationPropagates() {
         Response created = api.post("/v1/keys", ADMIN_KEY, Map.of("name", uniqueName("svc"), "scope", "CHECK"));
-        String secret = created.body().path("key").asText();
+        String secret = created.body().path("key").asString();
         assertThat(apiB.post("/v1/check", secret, check(uniqueName("x"), "a")).status())
                 .as("node B has cached the key as valid").isEqualTo(404);
 
-        api.post("/v1/keys/" + created.body().path("id").asText() + "/revoke", ADMIN_KEY, null);
+        api.post("/v1/keys/" + created.body().path("id").asString() + "/revoke", ADMIN_KEY, null);
 
         await().atMost(WITHIN).pollInterval(Duration.ofMillis(10))
                 .untilAsserted(() -> assertThat(apiB.post("/v1/check", secret, check(uniqueName("x"), "a")).status())

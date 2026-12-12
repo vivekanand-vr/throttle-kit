@@ -1,6 +1,6 @@
 # 0002. Spring Boot 3.5.x for v1
 
-- **Status:** Accepted
+- **Status:** Superseded by [0004](0004-spring-boot-4-2.md)
 - **Date:** 2026-12-05
 
 ## Context

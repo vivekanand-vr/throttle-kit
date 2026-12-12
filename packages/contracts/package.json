@@ -13,7 +13,7 @@
   },
   "files": ["dist", "openapi.yaml"],
   "scripts": {
-    "gen": "openapi-typescript openapi.yaml -o src/generated/api.ts",
+    "gen": "openapi-typescript openapi.yaml -o src/generated/api.ts --default-non-nullable false",
     "build": "pnpm gen && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint ."
