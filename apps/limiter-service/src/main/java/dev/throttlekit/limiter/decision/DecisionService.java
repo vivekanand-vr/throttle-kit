@@ -1,10 +1,15 @@
 package dev.throttlekit.limiter.decision;
 
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import dev.throttlekit.limiter.algorithm.Algorithm;
 import dev.throttlekit.limiter.algorithm.Decision;
 import dev.throttlekit.limiter.algorithm.EffectiveLimit;
 import dev.throttlekit.limiter.algorithm.RateLimitAlgorithms;
@@ -14,6 +19,7 @@ import dev.throttlekit.limiter.events.DecisionEventPublisher;
 import dev.throttlekit.limiter.resilience.LocalFallbackLimiter;
 import dev.throttlekit.limiter.resilience.RedisGuard;
 import dev.throttlekit.limiter.resilience.RedisUnavailableException;
+import dev.throttlekit.limiter.rules.FailureMode;
 import dev.throttlekit.limiter.rules.OverrideResolver;
 import dev.throttlekit.limiter.rules.Rule;
 import dev.throttlekit.limiter.rules.RuleCache;
@@ -33,6 +39,9 @@ import io.micrometer.core.instrument.Timer;
 public class DecisionService {
 
     static final long FAIL_CLOSED_RETRY_MS = 1_000;
+
+    /** Rule-name prefix of the throwaway rules used by {@link #warmUp(int)}. */
+    static final String WARM_UP_PREFIX = "warm-up-";
 
     private static final Logger log = LoggerFactory.getLogger(DecisionService.class);
 
@@ -62,6 +71,29 @@ public class DecisionService {
         if (!rule.enabled()) {
             throw ApiException.conflict("rule_disabled", "Rule '" + ruleId + "' is disabled");
         }
+        return decide(rule, identity, cost, tier, true);
+    }
+
+    /**
+     * Runs the whole decision path (override resolution, the guarded Redis script, metrics) on throwaway
+     * in-memory rules, so the first real check after start-up isn't the first time any of it runs (issue 017).
+     * Nothing is stored or published: no decision events, and the throwaway meters are removed again. The
+     * four Redis keys it touches expire with their window.
+     */
+    public void warmUp(int roundsPerAlgorithm) {
+        Instant now = Instant.now();
+        for (Algorithm algorithm : Algorithm.values()) {
+            Rule rule = new Rule(UUID.randomUUID(), WARM_UP_PREFIX + algorithm.name().toLowerCase().replace('_', '-'),
+                    null, algorithm, 1_000_000, 60, null, FailureMode.FAIL_OPEN, true, 1, now, now, Map.of());
+            for (int i = 0; i < roundsPerAlgorithm; i++) {
+                decide(rule, "warm-up", 1, null, false);
+            }
+        }
+        metrics.forget(WARM_UP_PREFIX);
+    }
+
+    private Decision decide(Rule rule, String identity, int cost, String tier, boolean publishEvent) {
+        String ruleId = rule.name();
         EffectiveLimit limit = OverrideResolver.resolve(rule, identity, tier);
         if (cost > limit.maxCost()) {
             // Never admittable, and a finite retryAfterMs would send the caller into a retry loop (issue 003).
@@ -80,8 +112,10 @@ public class DecisionService {
         }
         sample.stop(metrics.decisionTimer(rule.name(), rule.algorithm()));
         metrics.decided(rule.name(), decision.allowed(), decision.degraded());
-        events.publish(new DecisionEvent(rule.name(), identity, decision.allowed(), decision.remaining(), cost,
-                (System.nanoTime() - startNanos) / 1_000, decision.degraded(), System.currentTimeMillis()));
+        if (publishEvent) {
+            events.publish(new DecisionEvent(rule.name(), identity, decision.allowed(), decision.remaining(), cost,
+                    (System.nanoTime() - startNanos) / 1_000, decision.degraded(), System.currentTimeMillis()));
+        }
         return decision;
     }
 

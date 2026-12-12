@@ -1253,7 +1253,7 @@ As built: the `login` rule's draft switched to fixed window, simulating a bounda
 | Open-state wait | **5 s**, then half-open automatically | Stop hammering a sick Redis; recover without waiting for traffic |
 | Half-open probes | **10** calls | Small probe avoids thundering herd on recovery |
 | Bulkhead (semaphore) | **500** concurrent Redis calls, **outside** the breaker | Caps pile-up; the excess gets the failure policy. A full bulkhead is node overload, so it is **not** recorded as a Redis failure: when it was, a 2x overload spike opened the circuit and degraded ~100% of checks (ADR 0003) |
-| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`), then 300 real HTTP requests to itself before readiness (`throttlekit.warm-up.http-requests`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5. The first *authenticated* request took 190-240 ms (key lookup, JSON, controller); now median 48 ms (issue 017) |
+| Warm-up | **2,000** script calls before the web server starts (`throttlekit.redis.warm-up-calls`), then 300 real HTTP requests to itself and the whole decision path on throwaway rules, all before readiness (`throttlekit.warm-up.http-requests`) | A cold JVM timed out ~120 of its first checks; with the warm-up, 0-5. The first *authenticated* check took 190-240 ms (key lookup, JSON, controller, metrics); now median 20 ms, max 26 ms over 10 starts |
 | Health indicator | reports the circuit, **never DOWN** | An open circuit means degraded, not down: failing health would get healthy pods restarted during a Redis outage |
 
 ### 14.3 Failure catalogue
@@ -1285,7 +1285,7 @@ As built: the `login` rule's draft switched to fixed window, simulating a bounda
 | Input validation | Identity charset and length, cost range (and `cost` ≤ the rule's limit: `cost_exceeds_limit`), rule field `CHECK` constraints. Unknown JSON fields are rejected. Request bodies over **64 KiB** get `413` before they are read (a 20 MB body used to be parsed in full first). |
 | Dashboard | Admin key stays server-side. HTTP-only, `SameSite=Strict` session cookie. Login guesses are limited to **5 failures per client and 30 in total per 15 minutes**, counting guesses still being checked, so parallel guesses can't all get through (in-process: one instance). Security headers: `frame-ancestors 'none'` / `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; no `X-Powered-By`. |
 | Aggregator | With `AGGREGATOR_TOKEN` set, `/stats/*` and `/stream` need `Authorization: Bearer <token>` (the dashboard's proxy sends it). `/health` and `/metrics` (counters and lag) stay open for probes and Prometheus. Without a token the port must be kept internal. |
-| Limiter management port | `8081` serves actuator endpoints without auth: keep it internal (only Prometheus should reach it). |
+| Limiter management port | With `TK_MANAGEMENT_TOKEN` set, `/actuator/prometheus`, `/metrics` and `/circuitbreakers` need `Authorization: Bearer <token>` (Prometheus sends it with `authorization.credentials`); `/actuator/health/**` stays open for liveness and readiness probes. Without a token the port is open: keep it on an internal network (only Prometheus should reach it). |
 | Audit | Every rule change is written to `rule_audit` with actor and diff. |
 | Transport | Plain HTTP for local dev; TLS terminated at a proxy or ingress in any shared environment. |
 | Redis/Postgres | Not exposed outside the Docker network; passwords from env. In the bundled Compose files every port is published on `127.0.0.1` only, because Redis has no password and the dev keys are public. |
@@ -1340,8 +1340,9 @@ Structured JSON logs with `requestId`. Individual decisions are **not** logged; 
 | `throttlekit.redis.script-timeout` | — | `50ms` (hot path: `EVAL`/`EVALSHA`) |
 | `throttlekit.redis.warm-up-calls` | — | `2000` (script calls before the web server starts; `0` turns it off) |
 | `throttlekit.warm-up.http-requests` | — | `300` (requests the node sends to itself before reporting ready; `0` turns it off) |
-| `throttlekit.redis.share-connection` | — | `true` (one multiplexed connection for the hot path; `false` borrows pooled connections per command) |
+| `throttlekit.redis.share-connection` | — | `true` (one multiplexed connection for the hot path; `false` borrows pooled connections per command. Measured: the pool was clearly worse, see design.md) |
 | `throttlekit.http.max-body-size` | — | `64KB` (larger request bodies get `413`) |
+| `throttlekit.management.token` | `TK_MANAGEMENT_TOKEN` | empty: open. If set, the actuator endpoints except health need it as a bearer token |
 | `server.tomcat.accept-count` | — | `1000` (listen backlog; the default 100 refused connections under a load test) |
 | `throttlekit.rules.cache-ttl` | — | `60s` |
 | `throttlekit.fallback.node-count` | `TK_NODE_COUNT` | `1` |

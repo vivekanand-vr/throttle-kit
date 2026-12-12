@@ -62,5 +62,10 @@ class StartupWarmUpTest {
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(meters.find("throttlekit.decisions").tag("rule", "warm-up-rule").counter())
                 .as("the 404s happen before a decision is made").isNull();
+        assertThat(meters.getMeters()).as("the throwaway rules of DecisionService.warmUp leave no meters")
+                .noneMatch(meter -> {
+                    String rule = meter.getId().getTag("rule");
+                    return rule != null && rule.startsWith("warm-up");
+                });
     }
 }

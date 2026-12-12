@@ -6,6 +6,8 @@ global:
 scrape_configs:
   - job_name: limiter-service
     metrics_path: /actuator/prometheus
+    authorization:
+      credentials: tk_dev_management_change_me   # TK_MANAGEMENT_TOKEN of the limiter in docker-compose.apps.yml
     static_configs:
       - targets: ["limiter:8081"]
 

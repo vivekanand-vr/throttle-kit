@@ -94,6 +94,10 @@ resilience4j:
         max-wait-duration: 0
 
 throttlekit:
+  management:
+    # If set, /actuator/prometheus, /metrics and /circuitbreakers need "Authorization: Bearer <token>" (issue 019).
+    # /actuator/health stays open for probes. Empty: open, so keep port 8081 on an internal network.
+    token: ${TK_MANAGEMENT_TOKEN:}
   redis:
     # Per-call timeout for EVAL/EVALSHA (docs/PRODUCT.md §14.2). A timed-out check falls back to the
     # rule's failure policy, so keep this well below what callers would notice.

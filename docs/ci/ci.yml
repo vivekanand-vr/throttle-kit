@@ -75,6 +75,15 @@ jobs:
           --filter=!@throttlekit/spring-boot-starter
           --filter=!@throttlekit/spring-demo
 
+  # The three images build from the repository root exactly as `pnpm stack:up` does (issue 009).
+  docker:
+    needs: changes
+    if: needs.changes.outputs.java == 'true' || needs.changes.outputs.node == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml build limiter aggregator dashboard
+
   contracts:
     needs: changes
     if: needs.changes.outputs.contracts == 'true'

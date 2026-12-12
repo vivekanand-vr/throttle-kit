@@ -10,6 +10,12 @@ because the personal access token used for pushing lacked the `workflow` scope. 
 nothing checks pull requests automatically. That includes the Testcontainers suites and the "generated
 contract types are committed" check.
 
+## Status
+
+The parked workflow (`docs/ci/ci.yml`) now also has a `docker` job that builds the three images, which was the optional
+extra in this issue (the images build and run, verified in Phase 8). What is left needs your GitHub account: a token
+with the `workflow` scope, then moving the file.
+
 ## Steps
 
 1. Create a token with the `workflow` scope (classic) or "Workflows: read and write" (fine-grained).
@@ -19,4 +25,4 @@ contract types are committed" check.
 ## Done when
 
 - A pull request shows the three jobs running and green.
-- Optionally, add a job that builds the Docker images (issue 009).
+- The `docker` job is green too.

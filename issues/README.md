@@ -7,13 +7,9 @@ issue and paste the body. Delete the file (or move it to `issues/done/`) once th
 |---|---|---|---|
 | 014 | [Upgrade from Spring Boot 3.5 to 4.x](014-upgrade-to-spring-boot-4.md) | Chore | Medium |
 | 015 | [Enable the CI workflow](015-enable-ci-workflow.md) | Chore | Medium |
-| 016 | [VS Code compiles with JDK 17 (Maven side fixed; IDE setup left)](016-ide-compiles-with-jdk-17-into-target.md) | Developer setup | Medium |
-| 017 | [First check after startup is still slower than the SDK's 50 ms timeout (4-5x better; one part left)](017-first-check-after-startup-exceeds-sdk-timeout.md) | Bug (performance) | Low |
-| 019 | [The limiter's management port has no authentication (aggregator part fixed)](019-aggregator-and-actuator-have-no-auth.md) | Security | Low |
-| 010 | [Hot path: shared connection or a pool? (event pipelines fixed; the A/B isn't measured reliably yet)](010-redis-timeouts-under-burst.md) | Follow-up (Phase 8) | Low |
 
-Suggested order: **015** first, so CI guards every change after that, then **014** (Spring Boot 3.5 is past its
-open-source support window) and **019**.
+Both need you, not more code: **015** needs a GitHub token with the `workflow` scope (then move the file), and **014** is a
+standalone upgrade that should get its own branch and pull request. Do **015** first, so CI guards the upgrade.
 
 ## Already fixed: no issue needed
 
@@ -51,3 +47,7 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 8 | Tomcat refused connections under load (accept-count 100) | `server.tomcat.accept-count: 1000` |
 | 8 | The circuit breaker opened on a healthy Redis (stall, overload, cold JVM) and degraded up to 100% of checks | ADR 0003: bulkhead outside the breaker, time-based window, no slow-call rule, warm-up |
 | 8 | A 20 MB request body was parsed in full before validation rejected it | 64 KiB limit (`413 payload_too_large`) |
+| 8 | The first check after a limiter start took 190-240 ms, longer than the SDK's 50 ms timeout, so the first checks of every deploy failed open (was issue 017) | `StartupWarmUp` (rules, key lookup, real HTTP requests, the decision path) runs before the readiness probe flips: first check median 20 ms, 0 of 10 starts over 50 ms |
+| 8 | Hot path: shared Redis connection or a pool? (010) | Measured at 10k checks/s: the pool (32 connections) degraded 46-73% of checks, the shared connection 0-11%; the shared connection stays the default |
+| 8 | The management port (actuator) had no authentication, and the aggregator API none either (019) | `TK_MANAGEMENT_TOKEN` and `AGGREGATOR_TOKEN` (health stays open for probes); the Compose files publish on 127.0.0.1 only |
+| 8 | VS Code compiled with JDK 17 into Maven's `target/classes`, hiding compile errors and stalling a test run for 32 minutes (016) | Maven deletes `target/classes` before every build; the VS Code JDK setup is documented in the README |

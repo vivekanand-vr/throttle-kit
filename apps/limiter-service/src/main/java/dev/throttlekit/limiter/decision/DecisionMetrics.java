@@ -1,5 +1,6 @@
 package dev.throttlekit.limiter.decision;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Component;
 import dev.throttlekit.limiter.algorithm.Algorithm;
 import dev.throttlekit.limiter.rules.FailureMode;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 
@@ -28,6 +30,22 @@ public class DecisionMetrics {
 
     public DecisionMetrics(MeterRegistry meters) {
         this.meters = meters;
+    }
+
+    /**
+     * Removes every meter of rules whose name starts with {@code rulePrefix}, and forgets the cached references.
+     * For the start-up warm-up, whose throwaway rules must not show up as time series.
+     */
+    public void forget(String rulePrefix) {
+        for (Meter meter : List.copyOf(meters.getMeters())) {
+            String rule = meter.getId().getTag("rule");
+            if (rule != null && rule.startsWith(rulePrefix)) {
+                meters.remove(meter);
+            }
+        }
+        timers.keySet().removeIf(key -> key.startsWith(rulePrefix));
+        decisions.keySet().removeIf(key -> key.startsWith(rulePrefix));
+        fallbacks.keySet().removeIf(key -> key.startsWith(rulePrefix));
     }
 
     public Timer decisionTimer(String rule, Algorithm algorithm) {

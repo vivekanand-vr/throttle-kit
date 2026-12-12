@@ -298,14 +298,17 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   146-258 ms (Postgres key lookup, class loading, JSON, controller); the Redis call itself only 20-45 ms. The Redis
   warm-up added earlier therefore didn't fix it.
 - **Chosen:** `StartupWarmUp`, an `ApplicationRunner`: it runs after the web server starts and *before* Spring Boot
-  flips the readiness probe to UP. It preloads every rule, registers a throwaway key that exists only in this
-  process's memory, and sends 300 real HTTP requests to its own port for a rule name that doesn't exist (a 404:
-  through Tomcat, the filters, key lookup, JSON parsing, validation and the controller; no counter, metric or event).
-- **Result:** first check after readiness: median 48 ms, max 73 ms, 2 of 8 over 50 ms (was 190-240 ms, every time).
-- **Not done:** the first *real* decision still creates per-rule meters and runs the event publisher cold (~30 ms
-  over the steady 12 ms). Warming that needs a rule that only exists in memory, and a way to remove its meters again.
-  Left on issue 017.
+  flips the readiness probe to UP. It (1) preloads every rule, (2) registers a throwaway key that exists only in this
+  process's memory and sends 300 real HTTP requests to its own port for a rule name that doesn't exist (a 404: through
+  Tomcat, the filters, key lookup, JSON parsing, validation and the controller; no counter, metric or event), and
+  (3) runs the real decision path (`DecisionService.warmUp`) on throwaway in-memory rules, one per algorithm: override
+  resolution, the guarded Redis script, metrics. That last step publishes no decision event and removes its meters
+  again (`DecisionMetrics.forget`), so nothing shows up in dashboards or Prometheus.
+- **Result** (limiter jar on the host, first request from a fresh Node client over a new connection, 10 starts): first
+  check median **20 ms**, max 26 ms, **0 of 10 over 50 ms**; the second check 6-9 ms. Before: 190-240 ms, every time.
+  Behind Docker Desktop's port forwarding the same measurement reads ~28 ms higher (median 48 ms with only steps 1-2).
 - **Consequences:** start-up takes ~1 s longer. A load balancer that checks readiness no longer sends a cold node traffic.
+  The four Redis keys of the throwaway rules expire with their 60 s window.
 
 ### What building the Docker images found (issue 009)
 
@@ -323,5 +326,23 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
 - **Chosen:** the decision-event pipelines borrow from a small Lettuce pool (commons-pool2) instead of opening a
   connection per batch (25,477 connects in 4 minutes before; 5 connections after). The hot path keeps one shared,
   multiplexed connection; `throttlekit.redis.share-connection=false` switches it to pooled connections.
-- **Not decided:** which is faster for the checks themselves. The A/B on the development machine was swamped by host
-  stalls (median 70-95 ms, 50-90% degraded, for both setups), so nothing is concluded; see issue 010.
+- **Measured** (10,000 checks/s for 30 s, three alternating runs per setup, Redis 7 in Docker Desktop, after a clean
+  noise check: 48,531 serial pings, 1 over 10 ms): shared connection p99 27, 359 and 25 ms with 0%, 11% and 0% degraded
+  (4 Redis connections); pool of 32 p99 1.21 s, 297 and 273 ms with 73%, 48% and 46% degraded (41 connections). Two
+  earlier attempts were unusable because the host was stalling, and one because Redis had been shut down underneath it.
+- **Chosen:** keep the shared connection. Commons-pool2 borrow/return per command plus ten times the connections cost
+  more than the head-of-line waiting they were meant to avoid. The switch stays for anyone who wants to measure on
+  their own hardware.
+
+### The management port can require a token (issue 019)
+
+- **Context:** the limiter's port 8081 (Prometheus metrics, circuit state) had no authentication; "internal" was only a
+  convention, enforced by nothing outside the Compose files (which publish on 127.0.0.1 only).
+- **Chosen:** `TK_MANAGEMENT_TOKEN`, checked by a filter that exists only in the *management* context, so the decision API
+  on the main port is untouched. Health probes stay open (an orchestrator can't send a header), everything else under
+  `/actuator` needs the bearer token, and Prometheus sends it. Empty by default so local development needs no setup. The
+  aggregator got the same treatment for `/stats/*` and `/stream` (`AGGREGATOR_TOKEN`).
+- **Found while testing:** `@ConditionalOnProperty` treats an empty value as "set", and `application.yml` declares the
+  property as `${TK_MANAGEMENT_TOKEN:}`, so the filter switched itself on with an empty token and locked the actuator
+  out (the chaos test caught it). The condition is now an expression: set *and* non-empty.
+- **Not done:** Kubernetes NetworkPolicies, because the repo has no manifests or chart yet.

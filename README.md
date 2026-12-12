@@ -42,6 +42,10 @@ More diagrams (algorithms, failure handling, rule propagation) are in [docs/PROD
 ## Prerequisites
 
 - **JDK 21** (e.g. Temurin). The build refuses older JDKs. Point `JAVA_HOME` at it.
+  - **VS Code:** also point the Java extension at JDK 21, or it compiles with an older JDK and shows errors for Java 21
+    APIs. In your user settings: `"java.jdt.ls.java.home": "<path to JDK 21>"` and `"java.configuration.runtimes":
+    [{ "name": "JavaSE-21", "path": "<path to JDK 21>", "default": true }]`. Maven always rebuilds the classes from
+    scratch (`-Dmaven.clean.skip=true` skips that), so a class file the IDE wrote can't affect a Maven run.
 - **Node.js 22** and **pnpm 11** (`corepack enable`)
 - **Docker** (infra + Testcontainers)
 - Optional: [k6](https://k6.io) for load tests. Maven itself is optional, since the repo ships `mvnw`.

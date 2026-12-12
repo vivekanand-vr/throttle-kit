@@ -28,6 +28,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.throttlekit.limiter.algorithm.Decision;
 import dev.throttlekit.limiter.api.CheckResponse;
 import dev.throttlekit.limiter.auth.ServiceKeyAuthenticator;
+import dev.throttlekit.limiter.decision.DecisionService;
 import dev.throttlekit.limiter.rules.RuleCache;
 
 /**
@@ -43,7 +44,9 @@ import dev.throttlekit.limiter.rules.RuleCache;
  *       memory, for a rule name that doesn't exist, so the request travels through Tomcat, the filters, key
  *       lookup, JSON parsing, validation and the controller, and ends in a 404 without touching a counter, a
  *       decision metric or a decision event;</li>
- *   <li>serialises a sample response, which the 404 path doesn't.</li>
+ *   <li>serialises a sample response, which the 404 path doesn't;</li>
+ *   <li>runs the real decision path (Redis script, metrics) on throwaway in-memory rules, with no event and no
+ *       lasting meter (`DecisionService.warmUp`).</li>
  * </ol>
  * The Redis side is warmed earlier by {@code RedisWarmUp}. Best effort: any failure is logged and start-up goes on.
  */
@@ -57,14 +60,16 @@ public class StartupWarmUp implements ApplicationRunner {
     private final ApplicationContext context;
     private final RuleCache rules;
     private final ServiceKeyAuthenticator authenticator;
+    private final DecisionService decisions;
     private final ObjectMapper json;
     private final int requests;
 
     public StartupWarmUp(ApplicationContext context, RuleCache rules, ServiceKeyAuthenticator authenticator,
-            ObjectMapper json, @Value("${throttlekit.warm-up.http-requests:300}") int requests) {
+            DecisionService decisions, ObjectMapper json, @Value("${throttlekit.warm-up.http-requests:300}") int requests) {
         this.context = context;
         this.rules = rules;
         this.authenticator = authenticator;
+        this.decisions = decisions;
         this.json = json;
         this.requests = requests;
     }
@@ -83,6 +88,7 @@ public class StartupWarmUp implements ApplicationRunner {
         try {
             answered = sendRequests(web.getWebServer().getPort(), secret);
             warmSerialisation();
+            decisions.warmUp(100);
         } finally {
             authenticator.forget(secret);
         }
