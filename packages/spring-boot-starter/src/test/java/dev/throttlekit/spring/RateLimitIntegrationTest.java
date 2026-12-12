@@ -13,7 +13,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import dev.throttlekit.spring.MockThrottleKit.Reply;
 import dev.throttlekit.spring.StarterTestSupport.Response;
@@ -59,10 +59,10 @@ class RateLimitIntegrationTest {
         MockThrottleKit.Recorded check = THROTTLEKIT.requests.get(0);
         assertThat(check.path()).isEqualTo("/v1/check");
         assertThat(check.authorization()).isEqualTo("Bearer tk_live_test");
-        assertThat(check.body().path("ruleId").asText()).isEqualTo("orders");
-        assertThat(check.body().path("identity").asText()).isEqualTo("key_8f2a91");
+        assertThat(check.body().path("ruleId").asString()).isEqualTo("orders");
+        assertThat(check.body().path("identity").asString()).isEqualTo("key_8f2a91");
         assertThat(check.body().path("cost").asInt()).isEqualTo(1);
-        assertThat(check.body().path("attributes").path("tier").asText()).isEqualTo("enterprise");
+        assertThat(check.body().path("attributes").path("tier").asString()).isEqualTo("enterprise");
     }
 
     @Test
@@ -75,8 +75,8 @@ class RateLimitIntegrationTest {
         assertThat(res.status()).isEqualTo(429);
         assertThat(res.header("Retry-After")).isEqualTo("12");
         assertThat(res.header("X-RateLimit-Remaining")).isEqualTo("0");
-        assertThat(res.body().path("error").asText()).isEqualTo("rate_limited");
-        assertThat(res.body().path("message").asText()).isEqualTo("Rate limit of 100 exceeded");
+        assertThat(res.body().path("error").asString()).isEqualTo("rate_limited");
+        assertThat(res.body().path("message").asString()).isEqualTo("Rate limit of 100 exceeded");
         assertThat(res.body().path("retryAfterSeconds").asInt()).isEqualTo(12);
     }
 
@@ -84,8 +84,8 @@ class RateLimitIntegrationTest {
     @DisplayName("key from a path variable, and cost from the annotation")
     void keyFromMethodArgument() {
         get(port, "/customers/cust_42", Map.of());
-        assertThat(lastCheck().path("ruleId").asText()).isEqualTo("by-customer");
-        assertThat(lastCheck().path("identity").asText()).isEqualTo("cust_42");
+        assertThat(lastCheck().path("ruleId").asString()).isEqualTo("by-customer");
+        assertThat(lastCheck().path("identity").asString()).isEqualTo("cust_42");
         assertThat(lastCheck().path("cost").asInt()).isEqualTo(3);
         assertThat(lastCheck().has("attributes")).as("no tier given").isFalse();
     }
@@ -94,17 +94,17 @@ class RateLimitIntegrationTest {
     @DisplayName("no key: the client's IP; missing header: the shared 'unknown' bucket")
     void defaultKeys() {
         get(port, "/ip", Map.of());
-        assertThat(lastCheck().path("identity").asText()).isIn("127.0.0.1", "0:0:0:0:0:0:0:1");
+        assertThat(lastCheck().path("identity").asString()).isIn("127.0.0.1", "0:0:0:0:0:0:0:1");
 
         get(port, "/orders", Map.of());
-        assertThat(lastCheck().path("identity").asText()).isEqualTo("unknown");
+        assertThat(lastCheck().path("identity").asString()).isEqualTo("unknown");
     }
 
     @Test
     @DisplayName("identities ThrottleKit would reject are hashed, the same way as the Node SDK")
     void hashesUnusualIdentities() {
         get(port, "/orders", Map.of("X-Api-Key", "Jane Doe <jane@example.com>"));
-        String sent = lastCheck().path("identity").asText();
+        String sent = lastCheck().path("identity").asString();
         assertThat(sent).matches("h:[0-9a-f]{64}").isEqualTo(Identities.normalize("Jane Doe <jane@example.com>"));
     }
 
@@ -112,10 +112,10 @@ class RateLimitIntegrationTest {
     @DisplayName("a class-level @RateLimit covers every handler; a method-level one wins")
     void classLevel() {
         get(port, "/reports", Map.of());
-        assertThat(lastCheck().path("ruleId").asText()).isEqualTo("reports");
+        assertThat(lastCheck().path("ruleId").asString()).isEqualTo("reports");
 
         get(port, "/reports/special", Map.of());
-        assertThat(lastCheck().path("ruleId").asText()).isEqualTo("special-report");
+        assertThat(lastCheck().path("ruleId").asString()).isEqualTo("special-report");
 
         int before = THROTTLEKIT.requests.size();
         assertThat(get(port, "/unlimited", Map.of()).status()).isEqualTo(200);
@@ -184,7 +184,7 @@ class RateLimitIntegrationTest {
         Response res = get(port, "/broken", Map.of());
 
         assertThat(res.status()).isEqualTo(500);
-        assertThat(res.body().path("appError").asText()).contains("@RateLimit expression '#doesNotExist.length()'");
+        assertThat(res.body().path("appError").asString()).contains("@RateLimit expression '#doesNotExist.length()'");
         assertThat(THROTTLEKIT.requests).isEmpty();
     }
 }

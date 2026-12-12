@@ -41,7 +41,7 @@ class CostExceedsLimitTest extends ApiTestBase {
         Response tooBig = check(key, rule, uniqueIdentity(), 11);
         assertThat(tooBig.status()).isEqualTo(400);
         assertThat(tooBig.error()).isEqualTo("cost_exceeds_limit");
-        assertThat(tooBig.body().path("message").asText()).contains("maximum 10");
+        assertThat(tooBig.body().path("message").asString()).contains("maximum 10");
 
         Response exactlyTheLimit = check(key, rule, uniqueIdentity(), 10);
         assertThat(exactlyTheLimit.status()).isEqualTo(200);

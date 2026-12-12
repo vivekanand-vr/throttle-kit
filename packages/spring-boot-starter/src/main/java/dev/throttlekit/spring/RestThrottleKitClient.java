@@ -1,6 +1,5 @@
 package dev.throttlekit.spring;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
@@ -12,8 +11,9 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@link ThrottleKitClient} on Spring's {@link RestClient} and the JDK {@link HttpClient}: HTTP/1.1 with
@@ -57,7 +57,7 @@ public class RestThrottleKitClient implements ThrottleKitClient {
         byte[] payload;
         try {
             payload = json.writeValueAsBytes(body);
-        } catch (IOException e) {
+        } catch (JacksonException e) { // unchecked in Jackson 3
             throw new IllegalStateException("Could not serialise the check request", e);
         }
 
@@ -92,11 +92,11 @@ public class RestThrottleKitClient implements ThrottleKitClient {
                     node.path("remaining").asLong(), node.path("resetAt").asLong(), node.path("retryAfterMs").asLong(),
                     node.path("ruleVersion").asLong(), node.path("degraded").asBoolean());
         }
-        String code = node == null ? null : node.path("error").asText(null);
-        String message = node == null ? null : node.path("message").asText(null);
+        String code = node == null ? null : node.path("error").asString(null);
+        String message = node == null ? null : node.path("message").asString(null);
         throw new ThrottleKitException(ThrottleKitException.Kind.HTTP,
                 "ThrottleKit answered " + response.status() + (message != null ? ": " + message : ""),
-                response.status(), code, node == null ? null : node.path("requestId").asText(null), null);
+                response.status(), code, node == null ? null : node.path("requestId").asString(null), null);
     }
 
     /**
@@ -123,7 +123,7 @@ public class RestThrottleKitClient implements ThrottleKitClient {
         }
         try {
             return json.readTree(body);
-        } catch (IOException e) {
+        } catch (JacksonException e) { // unchecked in Jackson 3
             return null;
         }
     }

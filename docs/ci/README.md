@@ -1,15 +1,16 @@
-# CI workflow (parked)
+# CI workflow
 
-`ci.yml` is the GitHub Actions workflow for this repo: path-filtered `java`, `node` and `contracts` jobs
-(see [PRODUCT.md §8.5](../PRODUCT.md#85-ci-github-actions)). It lives here, not under `.github/workflows/`,
-so GitHub doesn't run it yet.
+`.github/workflows/ci.yml` is the GitHub Actions workflow for this repo: path-filtered `java`, `node`, `contracts` and
+`docker` jobs (see [PRODUCT.md §8.5](../PRODUCT.md#85-ci-github-actions)). A pull request that only touches the dashboard
+doesn't run the Java tests.
 
-Pushing files under `.github/workflows/` needs a token with the **`workflow`** scope (classic PAT) or
-**Workflows: read and write** (fine-grained PAT). To enable CI:
+## Pushing it needs the right token
 
-```bash
-mkdir -p .github/workflows
-git mv docs/ci/ci.yml .github/workflows/ci.yml
-git commit -m "ci: enable GitHub Actions workflow"
-git push
-```
+GitHub refuses a push that adds or changes files under `.github/workflows/` unless the token has the **`workflow`** scope
+(classic personal access token) or **Workflows: read and write** (fine-grained). A push with an ordinary `repo` token
+fails with "refusing to allow a Personal Access Token to create or update workflow". Create the token once, then push as
+usual.
+
+## Branch protection
+
+After the first green run, add a branch protection rule on `main` that requires the `java` and `node` jobs.

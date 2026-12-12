@@ -34,7 +34,7 @@ class AuditIndexTest {
     @DisplayName("EXPLAIN of the audit query shows an index scan, not a sequential scan")
     void filterByRuleNameUsesTheIndex() throws Exception {
         for (int i = 0; i < 50; i++) {
-            audit.insert(null, "test", "UPDATED", new com.fasterxml.jackson.databind.ObjectMapper()
+            audit.insert(null, "test", "UPDATED", new tools.jackson.databind.ObjectMapper()
                     .createObjectNode().put("rule", "rule-" + (i % 5)));
         }
 
@@ -57,7 +57,7 @@ class AuditIndexTest {
     @Test
     @DisplayName("the repository query still returns the right rows, newest first")
     void queryStillWorks() {
-        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var json = new tools.jackson.databind.ObjectMapper();
         audit.insert(null, "a", "CREATED", json.createObjectNode().put("rule", "only-this"));
         audit.insert(null, "b", "UPDATED", json.createObjectNode().put("rule", "only-this"));
         audit.insert(null, "c", "CREATED", json.createObjectNode().put("rule", "something-else"));

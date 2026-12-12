@@ -49,7 +49,7 @@ final class RuleDtos {
             @Min(1) Integer burst,
             @NotNull FailureMode failureMode,
             Boolean enabled,
-            @Valid @Size(max = 10_000) List<OverrideDto> overrides) {
+            @Size(max = 10_000) List<@Valid OverrideDto> overrides) {
 
         RuleDefinition toDomain() {
             return new RuleDefinition(name, description, algorithm, limitCount, windowSeconds, burst, failureMode,

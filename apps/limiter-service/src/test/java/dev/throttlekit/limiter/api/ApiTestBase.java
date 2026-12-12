@@ -62,6 +62,6 @@ abstract class ApiTestBase {
     /** Creates a CHECK-scope key and returns its secret. */
     String newCheckKey() {
         return api.post("/v1/keys", ADMIN_KEY, Map.of("name", uniqueName("svc"), "scope", "CHECK"))
-                .body().path("key").asText();
+                .body().path("key").asString();
     }
 }

@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import dev.throttlekit.limiter.error.ErrorResponses;
 
@@ -47,7 +47,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > maxBytes) {
-            ErrorResponses.write(request, response, json, HttpStatus.PAYLOAD_TOO_LARGE, "payload_too_large",
+            ErrorResponses.write(request, response, json, HttpStatus.CONTENT_TOO_LARGE, "payload_too_large",
                     "Request body is larger than " + maxBytes + " bytes");
             return;
         }

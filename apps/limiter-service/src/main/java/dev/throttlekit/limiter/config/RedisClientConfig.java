@@ -3,8 +3,8 @@ package dev.throttlekit.limiter.config;
 import java.time.Duration;
 
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
-import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
+import org.springframework.boot.data.redis.autoconfigure.LettuceClientConfigurationBuilderCustomizer;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -41,7 +41,7 @@ public class RedisClientConfig {
     private static final Duration LETTUCE_DEFAULT_TIMEOUT = Duration.ofSeconds(60);
 
     @Bean
-    LettuceClientConfigurationBuilderCustomizer throttleKitLettuceOptions(RedisProperties redis,
+    LettuceClientConfigurationBuilderCustomizer throttleKitLettuceOptions(DataRedisProperties redis,
                                                                           ThrottleKitProperties throttleKit) {
         Duration defaultTimeout = redis.getTimeout() != null ? redis.getTimeout() : LETTUCE_DEFAULT_TIMEOUT;
         Duration scriptTimeout = throttleKit.redis().scriptTimeout();

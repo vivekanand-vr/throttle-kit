@@ -7,9 +7,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Append-only log of rule changes ({@code rule_audit}). */
 @Repository
@@ -46,7 +46,7 @@ public class RuleAuditRepository {
         }
         return statement.query((rs, n) -> {
             JsonNode diff = parse(rs.getString("diff"));
-            return new AuditEntry(rs.getLong("id"), diff.path("rule").asText(null), rs.getString("actor"),
+            return new AuditEntry(rs.getLong("id"), diff.path("rule").asString(null), rs.getString("actor"),
                     rs.getString("action"), diff, rs.getObject("at", OffsetDateTime.class).toInstant());
         }).list();
     }
@@ -54,7 +54,7 @@ public class RuleAuditRepository {
     private JsonNode parse(String text) {
         try {
             return json.readTree(text);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Corrupt audit diff", e);
         }
     }

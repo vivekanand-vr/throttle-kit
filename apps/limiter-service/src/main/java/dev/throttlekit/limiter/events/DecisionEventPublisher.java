@@ -60,7 +60,11 @@ public class DecisionEventPublisher implements SmartLifecycle {
         ThrottleKitProperties.Events events = properties.events();
         this.redis = redis;
         this.streamKey = events.streamKey().getBytes(StandardCharsets.UTF_8);
-        this.trim = XAddOptions.maxlen(events.streamMaxlen()).approximateTrimming(true);
+        // approximateTrimming(true) is "MAXLEN ~": Redis trims whole stream nodes, much cheaper than exact trimming. Spring
+        // Data Redis 4.0 deprecates the method without offering a replacement yet, so it is kept on purpose.
+        @SuppressWarnings("deprecation")
+        XAddOptions approximate = XAddOptions.maxlen(events.streamMaxlen()).approximateTrimming(true);
+        this.trim = approximate;
         this.batchSize = events.batchSize();
         this.node = events.nodeId();
         this.queue = new ArrayBlockingQueue<>(events.queueSize());

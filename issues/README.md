@@ -3,13 +3,7 @@
 Open problems found while building Phases 0–8. Each file is self-contained: copy its title into a GitHub
 issue and paste the body. Delete the file (or move it to `issues/done/`) once the GitHub issue exists.
 
-| # | Issue | Type | Severity |
-|---|---|---|---|
-| 014 | [Upgrade from Spring Boot 3.5 to 4.x](014-upgrade-to-spring-boot-4.md) | Chore | Medium |
-| 015 | [Enable the CI workflow](015-enable-ci-workflow.md) | Chore | Medium |
-
-Both need you, not more code: **015** needs a GitHub token with the `workflow` scope (then move the file), and **014** is a
-standalone upgrade that should get its own branch and pull request. Do **015** first, so CI guards the upgrade.
+No open issues.
 
 ## Already fixed: no issue needed
 
@@ -51,3 +45,5 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 8 | Hot path: shared Redis connection or a pool? (010) | Measured at 10k checks/s: the pool (32 connections) degraded 46-73% of checks, the shared connection 0-11%; the shared connection stays the default |
 | 8 | The management port (actuator) had no authentication, and the aggregator API none either (019) | `TK_MANAGEMENT_TOKEN` and `AGGREGATOR_TOKEN` (health stays open for probes); the Compose files publish on 127.0.0.1 only |
 | 8 | VS Code compiled with JDK 17 into Maven's `target/classes`, hiding compile errors and stalling a test run for 32 minutes (016) | Maven deletes `target/classes` before every build; the VS Code JDK setup is documented in the README |
+| 8 | Spring Boot 3.5 was past its open-source support window (014) | Upgraded to Spring Boot 4.2.0 as its own change: Jackson 3, modular starters, Resilience4j for Boot 4, Testcontainers 2; ADR 0004 supersedes 0002. Silent trap found: Flyway's auto-configuration moved to `spring-boot-starter-flyway`, so with only `flyway-core` migrations simply don't run |
+| 8 | The CI workflow was parked in `docs/ci/` because the push token lacked the `workflow` scope (015) | Moved to `.github/workflows/ci.yml` (with a `docker` job); pushing it needs a token with the `workflow` scope, see `docs/ci/README.md` |

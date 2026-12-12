@@ -28,7 +28,7 @@ More diagrams (algorithms, failure handling, rule propagation) are in [docs/PROD
 
 | Path | What | Stack |
 |---|---|---|
-| [apps/limiter-service](apps/limiter-service) | Decision API, rule/key admin API, simulator | Spring Boot 3.5, Java 21, Maven |
+| [apps/limiter-service](apps/limiter-service) | Decision API, rule/key admin API, simulator | Spring Boot 4.2, Java 21, Maven |
 | [apps/aggregator](apps/aggregator) | Consumes decision stream, serves stats + SSE | Node.js, TypeScript |
 | [apps/dashboard](apps/dashboard) | Rules, keys, live traffic UI | Next.js 16, React 19, Tailwind 4 |
 | [packages/contracts](packages/contracts) | OpenAPI spec + generated TS types | OpenAPI 3.1 |

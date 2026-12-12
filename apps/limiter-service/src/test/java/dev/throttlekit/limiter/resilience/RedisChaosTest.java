@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -32,8 +32,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.containers.ToxiproxyContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.toxiproxy.ToxiproxyContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
@@ -61,7 +61,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
         "resilience4j.circuitbreaker.instances.redis.sliding-window-size=20",
         "resilience4j.circuitbreaker.instances.redis.minimum-number-of-calls=10"})
 // Spring Boot disables metrics export in tests by default; this test asserts on /actuator/prometheus.
-@AutoConfigureObservability(tracing = false)
+@AutoConfigureMetrics
 @DisplayName("Phase 4: Redis outage and latency (chaos)")
 class RedisChaosTest {
 
@@ -80,7 +80,7 @@ class RedisChaosTest {
     private static final Proxy PROXY;
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = SharedContainers.POSTGRES;
+    static final PostgreSQLContainer POSTGRES = SharedContainers.POSTGRES;
 
     static {
         REDIS.start();

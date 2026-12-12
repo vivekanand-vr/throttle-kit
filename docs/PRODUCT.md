@@ -7,7 +7,7 @@
 |---|---|
 | **Status** | Phase 7 done (decision events, aggregator, live dashboard, simulator). Next: Phase 8, performance and hardening |
 | **Repo type** | Monorepo (Java + TypeScript) |
-| **Core stack** | Spring Boot 3.5 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
+| **Core stack** | Spring Boot 4.2 (Java 21, Maven) · Redis 7 + Lua · PostgreSQL 16 · Node.js (TypeScript) · Next.js · React |
 | **Estimated build time** | 4–5 weeks at 6–8 hours/week |
 
 ---
@@ -245,7 +245,7 @@ The result is that **the data plane keeps working even if Postgres is down**, be
 
 | Component | Language | Responsibility | Talks to |
 |---|---|---|---|
-| **Limiter Service** | Java 21 / Spring Boot 3 | Decision API, rule and key admin API, simulator, emits decision events | Redis, Postgres |
+| **Limiter Service** | Java 21 / Spring Boot 4 | Decision API, rule and key admin API, simulator, emits decision events | Redis, Postgres |
 | **Aggregator** | TypeScript / Node.js | Consumes the decision stream, keeps rolling stats in memory, serves stats and a live SSE feed | Redis |
 | **Dashboard** | TypeScript / Next.js | UI for rules, keys, live traffic and the simulator. Proxies API calls server-side so secrets never reach the browser | Limiter Service, Aggregator |
 | **Node SDK** | TypeScript | Express middleware, HTTP client, headers, error policy | Limiter Service |
@@ -286,7 +286,7 @@ The stack matches the original project guide. Rows marked **(added)** are monore
 
 | Layer | Technology | Why |
 |---|---|---|
-| Limiter service | **Spring Boot 3**, **Java 21** (virtual threads) | High throughput and strong typing on the decision path. Virtual threads let simple blocking code scale. |
+| Limiter service | **Spring Boot 4**, **Java 21** (virtual threads) | High throughput and strong typing on the decision path. Virtual threads let simple blocking code scale. |
 | Counters | **Redis 7 + Lua scripts** | Atomic multi-step logic in one round trip |
 | Redis client | **Lettuce** | Non-blocking, `EVALSHA` support, cluster-aware |
 | Rule storage | **PostgreSQL 16 + Flyway** | Durable rules, versioned schema migrations, audit trail |
@@ -384,7 +384,7 @@ throttlekit/
 │
 ├── scripts/mvn.mjs                       # cross-platform Maven wrapper launcher used by package.json scripts
 ├── scripts/render-diagrams.mjs           # pnpm docs:diagrams → re-renders docs/diagrams/*.png
-├── docs/ci/ci.yml                        # GitHub Actions workflow, parked (see docs/ci/README.md)
+├── .github/workflows/ci.yml              # GitHub Actions workflow (see docs/ci/README.md)
 ├── pom.xml                               # Maven parent/aggregator: modules, Java 21, shared versions
 ├── mvnw  /  mvnw.cmd  /  .mvn/           # Maven wrapper (pins Maven 3.9.12)
 ├── package.json                          # root scripts
@@ -413,7 +413,7 @@ There are two ecosystems, and each gets its own native tool:
 <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.5.16</version>
+    <version>4.2.0</version>
 </parent>
 <groupId>dev.throttlekit</groupId>
 <artifactId>throttlekit-parent</artifactId>
@@ -459,7 +459,7 @@ allowBuilds:
 |---|---|---|
 | Java | 21 | Enforced by the root POM |
 | Maven | 3.9.12 | Pinned by the wrapper (`.mvn/wrapper/maven-wrapper.properties`) |
-| Spring Boot | 3.5.16 | Latest 3.x. See §22 (D15) |
+| Spring Boot | 4.2.0 | Jackson 3, modular starters. See §22 (D15) and ADR 0004 |
 | Node.js | 22 | `.nvmrc` |
 | pnpm | 11.23 | `packageManager` field |
 | TypeScript | 5.9 | 6.0 isn't yet supported by openapi-typescript |
@@ -494,7 +494,7 @@ If the API changes, the spec changes first, then both sides follow.
 
 ### 8.5 CI (GitHub Actions)
 
-One workflow with path-filtered jobs, so a dashboard change doesn't run Java tests. **Currently parked** in `docs/ci/ci.yml`. Move it to `.github/workflows/` to enable it (see [docs/ci/README.md](ci/README.md)).
+One workflow with path-filtered jobs, so a dashboard change doesn't run Java tests. It lives in `.github/workflows/ci.yml`; pushing a change to that folder needs a token with the `workflow` scope (see [docs/ci/README.md](ci/README.md)).
 
 | Job | Runs when these change | Steps |
 |---|---|---|
@@ -1495,7 +1495,7 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 - [x] Empty `apps/limiter-service` (Spring Boot parent; Web, Actuator, JDBC, Flyway, Postgres, Data Redis, Validation)
 - [x] Empty `apps/aggregator`, `apps/dashboard` (`create-next-app`), `packages/sdk-node`, `packages/contracts`, `packages/spring-boot-starter`
 - [x] `deploy/docker-compose.yml`
-- [x] GitHub Actions CI with `java` and `node` jobs *(written, parked in `docs/ci/` until a token with `workflow` scope is used)*
+- [x] GitHub Actions CI with `java`, `node`, `contracts` and `docker` jobs *(`.github/workflows/ci.yml`; pushing it needs a token with the `workflow` scope)*
 
 **Done when:** `pnpm infra:up` starts the infrastructure, `pnpm build` builds every module and CI is green.
 
@@ -1645,7 +1645,7 @@ These are short ADRs: what was decided and why. Several of them clarify points t
 | D12 | **pnpm + Turborepo for TS, Maven for Java** | Each ecosystem uses its native tool; Turborepo drives Maven through tiny `package.json` scripts |
 | D13 | **OpenAPI spec in `packages/contracts` as the API source of truth** | The SDK, the dashboard and the service can't drift apart silently |
 | D14 | **SDK does not retry `/v1/check`** | A retry doubles latency on the hot path for little benefit |
-| D15 | **Spring Boot 3.5.x, not 4.x** | Matches the stack in the original guide (Boot 3 + `resilience4j-spring-boot3`). 4.x is now current and 3.5 is near or past its OSS support end (check spring.io/projects/spring-boot#support), so plan an upgrade (Jackson 3, modular starters) as a later milestone |
+| D15 | **Spring Boot 4.2** (was 3.5 until Phase 8) | v1 started on 3.5 to match the original guide, but 3.5 is past its open-source support window and Boot 4 was released with a Resilience4j module (`resilience4j-spring-boot4`). Upgraded once everything else was green, as its own change: Jackson 3, modular starters, Testcontainers 2 (ADR 0004, supersedes ADR 0002) |
 | D16 | **TypeScript 5.9 and ESLint 9** | Newest versions that every tool in the repo (openapi-typescript, typescript-eslint, eslint-config-next) supports today |
 | D17 | **10⁻⁶ tolerance (`EPS`) in Lua admission checks** | Float refill maths must not block a request that exactly fits. Retrying after exactly `retryAfterMs` must succeed. The error allowed is microseconds of early admission |
 | D18 | **Two Redis timeouts: 50 ms for scripts, 1 s for everything else** | One 50 ms timeout also applied to the connection handshake, so a slightly slow network could never connect. Found by the chaos test |

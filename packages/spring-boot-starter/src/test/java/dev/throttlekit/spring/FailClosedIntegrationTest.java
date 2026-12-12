@@ -46,7 +46,7 @@ class FailClosedIntegrationTest {
 
         assertThat(res.status()).isEqualTo(503);
         assertThat(res.header("Retry-After")).isEqualTo("1");
-        assertThat(res.body().path("error").asText()).isEqualTo("limiter_unavailable");
+        assertThat(res.body().path("error").asString()).isEqualTo("limiter_unavailable");
         assertThat(TestApp.ERRORS).hasSize(1);
     }
 

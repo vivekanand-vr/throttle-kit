@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import dev.throttlekit.limiter.config.ThrottleKitProperties;
 import dev.throttlekit.limiter.messaging.ChannelSubscriber;
@@ -82,8 +82,8 @@ public class ServiceKeyAuthenticator implements ChannelSubscriber {
     @Override
     public void onMessage(String payload) {
         try {
-            evict(json.readTree(payload).path("keyHash").asText());
-        } catch (JsonProcessingException e) {
+            evict(json.readTree(payload).path("keyHash").asString());
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("not JSON", e);
         }
     }
