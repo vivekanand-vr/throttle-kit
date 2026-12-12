@@ -1,0 +1,49 @@
+---
+title: What runs where (Docker Compose, every port on 127.0.0.1)
+---
+flowchart LR
+    subgraph HOST["Your machine / one server"]
+        direction TB
+        subgraph APPS["docker-compose.apps.yml"]
+            direction TB
+            DASH("dashboard · Next.js<br/>:3000")
+            LIM("limiter · Spring Boot<br/>:8080 API · :8081 management")
+            AGG("aggregator · Node.js<br/>:8090")
+        end
+        subgraph INFRA["docker-compose.yml"]
+            direction TB
+            REDIS[("redis 7<br/>:6379")]
+            PG[("postgres 16<br/>:5432")]
+            PROM("prometheus<br/>:9090")
+            GRAF("grafana<br/>:3001")
+            TOXI("toxiproxy<br/>:26379 · :8474<br/>(failure tests)")
+        end
+    end
+    CALLER("Your apps<br/>(Node SDK / Spring starter)") -- "HTTPS via your proxy" --> LIM
+    BROWSER("Browser") --> DASH
+    BROWSER --> GRAF
+    DASH -- "ADMIN key (server-side)" --> LIM
+    DASH -- "token" --> AGG
+    LIM --> REDIS
+    LIM --> PG
+    AGG --> REDIS
+    PROM -- "scrapes :8081 and :8090" --> LIM
+    PROM --> AGG
+    GRAF --> PROM
+    TOXI -. "sits in front of Redis in chaos tests" .-> REDIS
+
+    class CALLER,BROWSER entry
+    class DASH warn
+    class LIM,AGG step
+    class REDIS danger
+    class PG store
+    class PROM,GRAF,TOXI muted
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155

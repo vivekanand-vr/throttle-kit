@@ -1,0 +1,41 @@
+---
+title: Where the data lives
+---
+erDiagram
+    rate_rule ||--o{ rule_override : "has overrides"
+    rate_rule ||--o{ rule_audit : "history (by name)"
+    api_credential {
+        uuid id PK
+        string name
+        string key_prefix "shown in the UI"
+        string key_hash "SHA-256, the key is never stored"
+        string scope "CHECK or ADMIN"
+        timestamp last_used_at
+        timestamp revoked_at
+    }
+    rate_rule {
+        uuid id PK "used in Redis keys"
+        string name UK "public ruleId, immutable"
+        string algorithm "one of four"
+        int limit_count
+        int window_seconds
+        int burst "buckets only"
+        string failure_mode "FAIL_OPEN or FAIL_CLOSED"
+        bool enabled
+        bigint version "+1 on every change"
+    }
+    rule_override {
+        uuid id PK
+        uuid rule_id FK
+        string match_value "key:identity or tier:name"
+        int limit_count
+        int window_seconds
+        int burst
+    }
+    rule_audit {
+        bigint id PK
+        string actor "name of the key that did it"
+        string action "CREATED UPDATED DELETED ENABLED DISABLED"
+        jsonb diff "who changed what, before and after"
+        timestamp at
+    }

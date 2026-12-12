@@ -3,7 +3,11 @@
 Open problems found while building Phases 0–8. Each file is self-contained: copy its title into a GitHub
 issue and paste the body. Delete the file (or move it to `issues/done/`) once the GitHub issue exists.
 
-No open issues.
+One open item, with no code left to write (it needs a GitHub token):
+
+| # | Item | Type | Severity |
+|---|---|---|---|
+| — | **Enable the CI workflow.** `docs/ci/ci.yml` is written (java, node, contracts and docker jobs); GitHub only accepts it under `.github/workflows/` from a token with the `workflow` scope. Steps: [docs/ci/README.md](../docs/ci/README.md) | Chore | Medium |
 
 ## Already fixed: no issue needed
 
@@ -39,11 +43,10 @@ These came up during the phases and were fixed in the same commit. They're liste
 | 8 | The dashboard login had no limit on guesses (018) | `LoginThrottle`: 5 failures per client and 30 in total per 15 minutes, counting guesses in flight; verified in a browser |
 | 8 | Decision-event pipelines opened a new Redis connection per batch (25,477 connects in 4 minutes, ~6,000 dropped events) | Lettuce connection pool (commons-pool2); 5 connections and 0 warnings under the same load |
 | 8 | Tomcat refused connections under load (accept-count 100) | `server.tomcat.accept-count: 1000` |
-| 8 | The circuit breaker opened on a healthy Redis (stall, overload, cold JVM) and degraded up to 100% of checks | ADR 0003: bulkhead outside the breaker, time-based window, no slow-call rule, warm-up |
+| 8 | The circuit breaker opened on a healthy Redis (stall, overload, cold JVM) and degraded up to 100% of checks | Design note "circuit breaker judges Redis": bulkhead outside the breaker, time-based window, no slow-call rule, warm-up |
 | 8 | A 20 MB request body was parsed in full before validation rejected it | 64 KiB limit (`413 payload_too_large`) |
 | 8 | The first check after a limiter start took 190-240 ms, longer than the SDK's 50 ms timeout, so the first checks of every deploy failed open (was issue 017) | `StartupWarmUp` (rules, key lookup, real HTTP requests, the decision path) runs before the readiness probe flips: first check median 20 ms, 0 of 10 starts over 50 ms |
 | 8 | Hot path: shared Redis connection or a pool? (010) | Measured at 10k checks/s: the pool (32 connections) degraded 46-73% of checks, the shared connection 0-11%; the shared connection stays the default |
 | 8 | The management port (actuator) had no authentication, and the aggregator API none either (019) | `TK_MANAGEMENT_TOKEN` and `AGGREGATOR_TOKEN` (health stays open for probes); the Compose files publish on 127.0.0.1 only |
 | 8 | VS Code compiled with JDK 17 into Maven's `target/classes`, hiding compile errors and stalling a test run for 32 minutes (016) | Maven deletes `target/classes` before every build; the VS Code JDK setup is documented in the README |
-| 8 | Spring Boot 3.5 was past its open-source support window (014) | Upgraded to Spring Boot 4.2.0 as its own change: Jackson 3, modular starters, Resilience4j for Boot 4, Testcontainers 2; ADR 0004 supersedes 0002. Silent trap found: Flyway's auto-configuration moved to `spring-boot-starter-flyway`, so with only `flyway-core` migrations simply don't run |
-| 8 | The CI workflow was parked in `docs/ci/` because the push token lacked the `workflow` scope (015) | Moved to `.github/workflows/ci.yml` (with a `docker` job); pushing it needs a token with the `workflow` scope, see `docs/ci/README.md` |
+| 8 | Spring Boot 3.5 was past its open-source support window (014) | Upgraded to Spring Boot 4.2.0 as its own change: Jackson 3, modular starters, Resilience4j for Boot 4, Testcontainers 2; Recorded in `docs/notes/design.md`. Silent trap found: Flyway's auto-configuration moved to `spring-boot-starter-flyway`, so with only `flyway-core` migrations simply don't run |

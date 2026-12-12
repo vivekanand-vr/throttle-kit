@@ -1,0 +1,29 @@
+---
+title: From a decision to the live dashboard
+---
+flowchart LR
+    DEC("DecisionService<br/>makes a decision") -- "offer() · never blocks" --> Q("Bounded queue<br/>10,000 events")
+    Q -- "full: drop and count" --> DROP("dropped_total")
+    Q --> PUB("Publisher thread<br/>batches of 500") -- "pipelined XADD<br/>MAXLEN ~ 1,000,000" --> STREAM[("Redis stream<br/>decisions")]
+    STREAM -- "XREADGROUP + XACK<br/>(consumer group)" --> AGG("Aggregator<br/>per-second rollups · latency histogram<br/>top throttled (Space-Saving)")
+    AGG -- "GET /stats/* · SSE /stream" --> PROXY("Dashboard server<br/>adds the token, checks the session")
+    PROXY --> UI("Browser<br/>live chart · top clients")
+    AGG -- "/metrics" --> PROM("Prometheus")
+    DEC -. "Micrometer" .-> PROM
+    STREAM ~~~ NOTE["Events are best-effort analytics:<br/>losing some never changes a decision."]
+
+    class DEC,PUB,AGG step
+    class Q warn
+    class STREAM danger
+    class DROP,PROM muted
+    class PROXY,UI entry
+    class NOTE note
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155

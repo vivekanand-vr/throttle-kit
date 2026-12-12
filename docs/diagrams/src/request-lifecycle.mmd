@@ -8,11 +8,11 @@ flowchart TB
         direction TB
         subgraph ROW1[" "]
             direction LR
-            S1("1  Authenticate service key<br/>Caffeine: key hash → credential") --> S2("2  Validate input<br/>identity charset · length ≤ 128<br/>cost 1–1000") --> S3("3  Resolve rule<br/>Caffeine · miss → Postgres") --> S4("4  Effective limit<br/>identity › tier › default")
+            S1("1  Authenticate service key<br/>Caffeine: key hash → credential") --> S2("2  Validate input<br/>body ≤ 64 KiB · identity ≤ 128<br/>cost 1–1000 · cost ≤ limit") --> S3("3  Resolve rule<br/>Caffeine · miss → Postgres") --> S4("4  Effective limit<br/>identity › tier › default")
         end
         subgraph ROW2[" "]
             direction LR
-            S5("5  Build Redis key<br/>rl:{ruleId:identity}:algo") --> S6("6  EVALSHA algorithm.lua<br/>timeout 50 ms + circuit breaker") --> S7("7  Map result → Decision<br/>allowed · remaining<br/>resetAt · retryAfterMs") --> S9("9  Return 200 + Decision")
+            S5("5  Build Redis key<br/>rl:{ruleUuid:identity}:algo") --> S6("6  EVALSHA algorithm.lua<br/>timeout 50 ms + circuit breaker") --> S7("7  Map result → Decision<br/>allowed · remaining<br/>resetAt · retryAfterMs") --> S9("9  Return 200 + Decision")
         end
         ROW1 --> ROW2
     end

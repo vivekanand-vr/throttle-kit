@@ -1,0 +1,17 @@
+---
+title: Revoking a key takes effect on every node at once
+---
+sequenceDiagram
+    participant A as Admin (dashboard)
+    participant N1 as Limiter node 1
+    participant P as PostgreSQL
+    participant R as Redis pub/sub
+    participant N2 as Limiter node 2
+    A->>N1: POST /v1/keys/{id}/revoke
+    N1->>P: UPDATE revoked_at · COMMIT
+    Note over N1: only after the commit...
+    N1->>N1: drop the key from its cache
+    N1->>R: PUBLISH keys.revoked
+    R-->>N2: keys.revoked
+    N2->>N2: drop the key from its cache
+    Note over N1,N2: the next request with that key gets 401 on every node.<br/>A missed message is healed when the 60 s cache entry expires.

@@ -40,3 +40,6 @@ pnpm-debug.log*
 deploy/k6/results/*
 !deploy/k6/results/.gitkeep
 next-env.d.ts
+
+# demo
+deploy/demo/.check-key

@@ -1,0 +1,43 @@
+---
+title: Who holds which secret
+---
+flowchart LR
+    subgraph PUBLIC["Your callers"]
+        APP("App servers<br/>CHECK key")
+        USER("Operator's browser<br/>password → session cookie")
+    end
+    subgraph SERVICE["ThrottleKit"]
+        DASH("Dashboard server<br/>holds the ADMIN key<br/>login: 5 failures / client / 15 min")
+        LIM("Limiter<br/>:8080 checks need CHECK<br/>everything else needs ADMIN")
+        AGG("Aggregator<br/>stats need a bearer token")
+        MGT("Management port :8081<br/>metrics need a bearer token<br/>health is open")
+    end
+    subgraph DATA["Data stores: private network only"]
+        R[("Redis")]
+        P[("Postgres")]
+    end
+    APP -- "Authorization: Bearer CHECK key" --> LIM
+    USER -- "HTTPS + cookie (HttpOnly, SameSite=Strict)" --> DASH
+    DASH -- "ADMIN key" --> LIM
+    DASH -- "AGGREGATOR_TOKEN" --> AGG
+    PROM("Prometheus") -- "TK_MANAGEMENT_TOKEN" --> MGT
+    LIM --> R
+    LIM --> P
+    AGG --> R
+    USER -. "never sees the ADMIN key" .- DASH
+
+    class APP,USER entry
+    class DASH warn
+    class LIM,AGG,MGT step
+    class R danger
+    class P store
+    class PROM muted
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155

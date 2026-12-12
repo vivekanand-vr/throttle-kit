@@ -61,7 +61,7 @@ public class RedisGuard {
         // Bulkhead outside the breaker: a full bulkhead means *this node* has more checks in flight than it
         // should, not that Redis is sick, so it sheds the excess without being recorded by the breaker.
         // With the bulkhead inside, an overload spike (2x capacity) counted as Redis failures, opened the
-        // circuit, and degraded ~100% of checks instead of only the excess (docs/benchmarks.md). A Redis
+        // circuit, and degraded ~100% of checks instead of only the excess (docs/notes/benchmarks.md). A Redis
         // that is really slow still opens the circuit: the calls that get through time out.
         Supplier<T> guarded = Bulkhead.decorateSupplier(bulkhead,
                 CircuitBreaker.decorateSupplier(circuitBreaker, redisCall));

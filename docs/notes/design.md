@@ -1,7 +1,7 @@
 # ThrottleKit: Design notes
 
 Running notes on trade-offs: what was chosen, what was rejected, and why.
-Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
+Keep each entry short.
 
 ## Template
 
@@ -16,8 +16,7 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
 ---
 
 <!-- Add entries below as you build. Still to come:
-  - Fail-open vs fail-closed defaults (Phase 4)
-  - SDK local token reservation: accuracy vs latency (Phase 8)
+  - SDK local token reservation: accuracy vs latency (the experiment script exists, see benchmarks.md §12)
 -->
 
 ### Atomicity: check-then-act vs one atomic script
@@ -83,8 +82,9 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   was still cold.
 - **Decision for now:** the algorithm test slice uses a 5 s timeout, because it tests atomicity, not latency.
 - **Follow-up:** this is the failure mode Phase 4 deals with: the 50 ms Resilience4j timeout, a bulkhead
-  to cap concurrent Redis calls, and the per-rule failure policy. Phase 8 measures whether a single
-  pipelined connection is enough, or whether a small connection pool lowers p99 under bursts.
+  to cap concurrent Redis calls, and the per-rule failure policy. Phase 8 measured it: one shared connection
+  is enough, and a pool of 32 was clearly worse (see "Redis connections" at the end of this file and
+  benchmarks.md §8).
 
 ### Rule cache: refresh, don't expire
 
@@ -346,3 +346,30 @@ Keep each entry short. Promote anything significant to an ADR in [adr/](adr).
   property as `${TK_MANAGEMENT_TOKEN:}`, so the filter switched itself on with an empty token and locked the actuator
   out (the chaos test caught it). The condition is now an expression: set *and* non-empty.
 - **Not done:** Kubernetes NetworkPolicies, because the repo has no manifests or chart yet.
+
+### The circuit breaker judges Redis, not the node
+
+- **Context:** Phase 4 put every Redis call behind a Resilience4j breaker with the bulkhead *inside* it, a count-based window of the last 100 calls and a slow-call rule (over 50 ms counts as a failure). The chaos test passed, but Phase 8 load tests showed the breaker also opening on a **healthy** Redis, each time sending 5 s of traffic to the failure policy: a 1 s stall at 5k checks/s filled the 100-call window in 20 ms (about 25,000 degraded checks for about 300 real timeouts); load at 2-3x capacity counted a full bulkhead as a Redis failure (about 100% degraded while Redis kept serving 7-8k/s); and a fresh node's first seconds had 238 of 362 calls over 50 ms from class loading and JIT, not Redis (about 10,000 degraded checks).
+- **Chosen:** the breaker records only what Redis does. (1) The bulkhead sits **outside** the breaker, so overload sheds to the failure policy without being recorded. (2) **No slow-call rule**: every script call has a 50 ms Lettuce timeout that already counts as a failure, so anything slower that did not time out was waiting in the JVM. (3) A **time-based 5 s window** (at least 100 calls), so it means the same at 500 and 15,000 checks/s. (4) **Warm-up** of 2,000 script calls outside the breaker before the web server opens its port.
+- **Measured** (same machine, [benchmarks.md](benchmarks.md)): a 1 s stall degrades about 6,500 checks instead of about 25,400; at 15k checks/s 5% are degraded instead of 81%; a fresh node degrades 1-5 checks instead of about 10,000.
+- **Cost:** a real outage opens the circuit 3-5 s after Redis stops answering instead of within a few dozen calls; until then each check waits up to 50 ms and then gets the failure policy, so callers still get an answer. The circuit closes about 4 s after Redis is back. After `docker pause` it opened once more, because the paused Redis answered the backlog of commands waiting on its socket (half the next ~2,800 calls timed out); a crashed Redis drops its connections and has no backlog. During a short stall callers wait out the 50 ms timeout (p99 about 8 ms to about 110 ms in the 1 s stall test). Every state change is logged with the failure rate and call counts.
+
+### Spring Boot 4.2
+
+- **Context:** v1 started on Spring Boot 3.5.16 to match the original guide. 3.5 is past its open-source support window, Boot 4.2.0 is released and `resilience4j-spring-boot4` 2.4.0 exists. The test suite (150 tests in `limiter-service`, 23 in the starter, with real Redis, Postgres and Toxiproxy) made the move checkable.
+- **Chosen:** every Java module moves to 4.2.0 in one change that contains nothing else.
+
+| Area | 3.5 | 4.2 |
+|---|---|---|
+| JSON | Jackson 2 (`com.fasterxml.jackson.databind`, `.core`) | Jackson 3 (`tools.jackson.databind`, `.core`); annotations keep the old package; `JacksonException` is unchecked |
+| Resilience4j | `resilience4j-spring-boot3` | `resilience4j-spring-boot4` (same 2.4.0) |
+| Starters | `starter-web`, `starter-aop` | `starter-webmvc`, `starter-aspectj` |
+| Flyway | `flyway-core` runs migrations | auto-configuration moved to **`spring-boot-starter-flyway`** |
+| Redis config classes | `boot.autoconfigure.data.redis.RedisProperties` | `boot.data.redis.autoconfigure.DataRedisProperties` |
+| Test slices | `@DataRedisTest`, `@AutoConfigureObservability` in `spring-boot-test-autoconfigure` | `spring-boot-starter-data-redis-test`, `spring-boot-starter-micrometer-metrics-test` (`@AutoConfigureMetrics`) |
+| Web server API | `boot.web.context.WebServerApplicationContext` | `boot.web.server.context.WebServerApplicationContext` |
+| Testcontainers | 1.x (`junit-jupiter`, `postgresql`, `toxiproxy`) | 2.x (`testcontainers-*`, `org.testcontainers.postgresql.PostgreSQLContainer`) |
+| Validation | `@Valid List<X>` | write `List<@Valid X>` |
+
+- **The trap to remember:** with only `flyway-core` nothing fails at startup: migrations just don't run, and the first query fails with "relation does not exist". Any future module that uses a database needs the starter.
+- **Verified:** both modules' tests, the packaged jar against real Redis and Postgres (limit 3 gives allow/allow/allow/block/block, unknown JSON fields rejected, management token, unchanged metric names, no warnings), and the Docker image build. The SDKs, aggregator and dashboard are unaffected: the HTTP contract did not change.

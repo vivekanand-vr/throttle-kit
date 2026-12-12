@@ -1,0 +1,37 @@
+---
+title: How the parts depend on each other
+---
+flowchart TB
+    CONTRACT("packages/contracts<br/>openapi.yaml + generated TS types")
+    LIM("apps/limiter-service<br/>the API and the algorithms")
+    AGG("apps/aggregator<br/>stats from the decision stream")
+    DASH("apps/dashboard<br/>operator UI")
+    SDK("packages/sdk-node<br/>Express middleware")
+    STARTER("packages/spring-boot-starter<br/>@RateLimit")
+    EXN("examples/express-demo")
+    EXS("examples/spring-demo")
+    CONTRACT -- "types" --> SDK
+    CONTRACT -- "types" --> DASH
+    SDK --> EXN
+    STARTER --> EXS
+    SDK -. "HTTP /v1/check" .-> LIM
+    STARTER -. "HTTP /v1/check" .-> LIM
+    DASH -. "HTTP /v1/*" .-> LIM
+    DASH -. "HTTP /stats/*" .-> AGG
+    LIM -. "decisions stream (Redis)" .-> AGG
+    CONTRACT ~~~ NOTE["Solid line: build-time dependency.<br/>Dotted line: runtime call over HTTP or Redis.<br/>The Java modules and the TypeScript modules never import each other."]
+
+    class CONTRACT store
+    class LIM,AGG,DASH step
+    class SDK,STARTER entry
+    class EXN,EXS muted
+    class NOTE note
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155

@@ -1,0 +1,21 @@
+---
+title: Life of a rule
+---
+stateDiagram-v2
+    direction LR
+    [*] --> Enabled: create (version 1)
+    Enabled --> Enabled: edit (version +1, audit row)
+    Enabled --> Disabled: disable
+    Disabled --> Enabled: enable
+    Enabled --> Deleted: delete
+    Disabled --> Deleted: delete
+    Deleted --> [*]
+    note right of Disabled
+        checks answer 409 rule_disabled
+        (the SDKs let the request through)
+    end note
+    note right of Deleted
+        history stays queryable by name.
+        Creating the same name again gets a new UUID,
+        so it starts with fresh counters.
+    end note

@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>On a cold JVM the first ~100 checks each took over 50 ms (JIT, Lettuce and Netty warming up). The
  * circuit breaker counts those as slow calls, so a fresh node opened its circuit and answered its first
- * ~5 s of traffic from the failure policy (docs/benchmarks.md). These calls go straight to the scripts,
+ * ~5 s of traffic from the failure policy (docs/notes/benchmarks.md). These calls go straight to the scripts,
  * not through {@code RedisGuard}, so they're never recorded by the breaker.
  *
  * <p>Best effort: the first failure (e.g. Redis down at startup) stops it, and the service starts anyway.

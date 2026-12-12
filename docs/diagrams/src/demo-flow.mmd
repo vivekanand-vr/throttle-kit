@@ -1,0 +1,22 @@
+---
+title: The 20-minute demo
+---
+flowchart LR
+    A("1 · The problem<br/>3 min") --> B("2 · Live traffic<br/>3 min")
+    B --> C("3 · Change a rule live<br/>3 min")
+    C --> D("4 · Boundary attack<br/>3 min")
+    D --> E("5 · Redis goes down<br/>4 min")
+    E --> F("6 · Safety and audit<br/>2 min")
+    F --> G("7 · Add it to an app<br/>2 min")
+
+    class A,B,C,D,E,F,G step
+    class E danger
+
+    classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef store fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#0f172a
+    classDef warn fill:#fef3c7,stroke:#475569,stroke-width:1.5px,color:#0f172a
+    classDef note fill:#fff7ed,stroke:#c2410c,stroke-width:1.5px,color:#0f172a
+    classDef good fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a
+    classDef muted fill:#f1f5f9,stroke:#94a3b8,stroke-width:1px,color:#334155

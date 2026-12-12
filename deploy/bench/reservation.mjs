@@ -1,4 +1,4 @@
-// Experiment: SDK-side token reservation (docs/benchmarks.md, docs/PRODUCT.md §20 Phase 8).
+// Experiment: SDK-side token reservation (docs/notes/benchmarks.md, docs/PRODUCT.md §20 Phase 8).
 //
 // Instead of one /v1/check per request, an app node takes `batch` tokens at once (cost = batch) and
 // spends them locally. Fewer limiter calls and near-zero latency, but tokens sit in node-local stock,

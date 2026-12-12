@@ -13,4 +13,4 @@ sequenceDiagram
     R-->>B: rules.updated
     Note over A,B: each node: if cached.version < 8 → reload the rule
     B->>P: SELECT rule payments-strict
-    Note over P,B: Missed the message? Pub/sub is fire-and-forget,<br/>so cached rules also expire after 60 s as a backstop.
+    Note over P,B: Missed the message? Pub/sub is fire-and-forget,<br/>so every node also refreshes each cached rule in the background every 60 s.

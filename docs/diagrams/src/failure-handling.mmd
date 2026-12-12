@@ -8,7 +8,7 @@ flowchart TB
     M -- FAIL_CLOSED --> FC("Block<br/>allowed = false<br/>retryAfterMs = 1000")
     FO --> D1("allowed or blocked<br/>degraded = true")
     FC --> D2("SDK returns 503<br/>+ Retry-After")
-    OK ~~~ CB["Circuit breaker on Redis:<br/>last 100 calls · ≥ 50% failed or slow<br/>→ open for 5 s → 10 half-open probes"]
+    OK ~~~ CB["Circuit breaker on Redis:<br/>last 5 s (≥ 100 calls) · ≥ 50% failed<br/>→ open for 5 s → 10 half-open probes"]
 
     classDef entry fill:#e0e7ff,stroke:#475569,stroke-width:1.5px,color:#0f172a
     classDef step fill:#dbeafe,stroke:#475569,stroke-width:1.5px,color:#0f172a

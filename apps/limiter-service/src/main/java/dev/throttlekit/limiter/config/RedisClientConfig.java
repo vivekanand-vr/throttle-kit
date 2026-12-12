@@ -31,7 +31,7 @@ import io.lettuce.core.protocol.RedisCommand;
  *       policy answers instead. Lettuce still reconnects (and re-subscribes pub/sub) in the background.</li>
  *   <li><b>One shared connection for the hot path</b> (Lettuce multiplexes every thread over it), unless
  *       {@code throttlekit.redis.share-connection=false}: then each command borrows a pooled connection
- *       ({@code spring.data.redis.lettuce.pool.*}). Measured in docs/benchmarks.md.</li>
+ *       ({@code spring.data.redis.lettuce.pool.*}). Measured in docs/notes/benchmarks.md.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)

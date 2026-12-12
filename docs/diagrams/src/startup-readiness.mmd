@@ -1,0 +1,17 @@
+---
+title: What a limiter node does before it takes traffic
+---
+sequenceDiagram
+    participant O as Load balancer
+    participant L as Limiter node
+    participant PG as PostgreSQL
+    participant R as Redis
+    L->>PG: Flyway migrations
+    L->>R: SCRIPT LOAD (4 Lua scripts)
+    L->>R: Redis warm-up: 2,000 real script calls (before the web server)
+    Note over L: web server starts listening
+    L->>PG: preload every rule into the cache
+    L->>L: 300 HTTP requests to itself (throwaway key, unknown rule: 404)
+    L->>R: decision path on 4 throwaway rules (no events, meters removed)
+    Note over L: readiness probe flips to UP
+    O->>L: first real check: median 20 ms (was 190-240 ms)

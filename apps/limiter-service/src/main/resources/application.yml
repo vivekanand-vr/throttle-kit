@@ -3,7 +3,7 @@ server:
   shutdown: graceful
   tomcat:
     # Listen backlog. The default (100) overflowed when a load generator opened a few hundred
-    # keep-alive connections at once: those clients got "connection refused" (docs/benchmarks.md).
+    # keep-alive connections at once: those clients got "connection refused" (docs/notes/benchmarks.md).
     accept-count: 1000
 
 spring:

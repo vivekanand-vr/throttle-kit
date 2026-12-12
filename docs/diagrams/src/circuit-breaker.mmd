@@ -1,0 +1,23 @@
+---
+title: The Redis circuit breaker
+---
+stateDiagram-v2
+    direction LR
+    [*] --> CLOSED
+    CLOSED --> OPEN: at least 50% of the last 5 s failed<br/>(timeouts or errors, at least 100 calls)
+    OPEN --> HALF_OPEN: after 5 s, automatically
+    HALF_OPEN --> CLOSED: the 10 probe calls succeed
+    HALF_OPEN --> OPEN: probes fail
+    note right of CLOSED
+        every check goes to Redis
+        (50 ms timeout each)
+    end note
+    note right of OPEN
+        no call to Redis at all:
+        the rule's failure policy answers
+        (degraded = true)
+    end note
+    note left of HALF_OPEN
+        a bulkhead of 500 concurrent calls sits outside:
+        overload is shed without counting as a Redis failure
+    end note
