@@ -184,7 +184,21 @@ Turborepo drives both ecosystems: each Java module has a tiny `package.json` who
   - **VS Code:** also point the Java extension at JDK 21, or it compiles with an older JDK and shows errors for Java 21 APIs. In your user settings: `"java.jdt.ls.java.home": "<path to JDK 21>"` and `"java.configuration.runtimes": [{ "name": "JavaSE-21", "path": "<path to JDK 21>", "default": true }]`. Maven always rebuilds the classes from scratch (`-Dmaven.clean.skip=true` skips that), so a class file the IDE wrote can't affect a Maven run.
 - **Node.js 22** and **pnpm 11** (`corepack enable`)
 - **Docker** (infrastructure, Testcontainers, the full stack)
-- Optional: [k6](https://k6.io) for load tests. Maven itself is optional, since the repo ships `mvnw`.
+- Optional: [k6](https://k6.io) for load tests (install below). Maven itself is optional, since the repo ships `mvnw`.
+
+**Installing k6**
+
+```bash
+winget install k6 --source winget   # Windows (or: choco install k6)
+brew install k6                     # macOS
+# Linux: see https://grafana.com/docs/k6/latest/set-up/install-k6/
+k6 version                          # verify
+```
+
+On Windows, open a **new terminal** after installing, because an already-open one doesn't see the updated `PATH`. In Git
+Bash you can instead run `export PATH="$PATH:/c/Program Files/k6"`. No install at all? Use Docker:
+`docker run --rm -i --network host -e API_KEY=$(cat deploy/demo/.check-key) grafana/k6 run - < deploy/k6/demo-full.js`
+(on Docker Desktop, add `-e BASE_URL=http://host.docker.internal:8080` and drop `--network host`).
 
 ## Quick start
 
@@ -197,17 +211,43 @@ deploy/demo/seed.sh                 # 5 demo rules + 3 keys
 # open http://localhost:3000   (password: admin)
 ```
 
+If `seed.sh` answers **401**, the limiter has no admin key, usually because it never became ready. Check
+`curl http://127.0.0.1:8081/actuator/health/readiness` and `docker logs throttlekit-limiter-1`. After Docker Desktop
+restarts, a container can lose its network ("Unable to connect to Redis" in the limiter log); fix it with
+`docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml up -d --force-recreate redis`
+and then `restart limiter`. The admin key is only created when the key table is empty. If the app containers
+(limiter, aggregator, dashboard) exit with "network ... not found", recreate them with
+`docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.apps.yml up -d --force-recreate limiter aggregator dashboard`.
+
+`seed.sh` is for a fresh database: a second run prints **409** for rules that already exist (harmless). If the database
+was reset, run it again, because the key in `deploy/demo/.check-key` is then stale and k6 gets 401s (flat charts).
+Load scripts other than `demo-full.js` default to a rule named `public-api-default`; pass `-e RULE_ID=public-api` for the seeded one.
+
 **Option B: develop with hot reload** (infrastructure in Docker, apps on your machine):
 
 ```bash
-cp .env.example .env
+java -version                       # must say 21 (see Prerequisites)
+cp .env.example .env                # Windows PowerShell: Copy-Item .env.example .env
 pnpm install
 pnpm infra:up                       # Redis, Postgres, Prometheus, Grafana, Toxiproxy
-
-TK_BOOTSTRAP_ADMIN_KEY=tk_dev_admin_change_me ./mvnw -pl apps/limiter-service spring-boot:run   # Windows: mvnw.cmd ...
-pnpm --filter @throttlekit/aggregator dev
-pnpm --filter @throttlekit/dashboard dev            # http://localhost:3000
+pnpm dev                            # limiter + aggregator + dashboard, all with reload
 ```
+
+`pnpm dev` starts the three apps in one terminal. The first limiter start takes about 20 s (Maven compiles). Wait for
+the `Started ... in N seconds` log line, then:
+
+```bash
+curl http://127.0.0.1:8081/actuator/health      # {"status":"UP"}
+deploy/demo/seed.sh                             # 5 demo rules + 3 keys (Git Bash / macOS / Linux; on Windows use Git Bash)
+# open http://localhost:3000   (password: admin, from .env)
+```
+
+All three apps read the repo-root `.env` (variables already set in your shell win), so `TK_BOOTSTRAP_ADMIN_KEY`
+creates the admin key on the **first start against an empty database**. If you already started the limiter without
+it, run `pnpm infra:down` (wipes the volumes) and start again.
+
+Or run the apps in three terminals: `pnpm --filter @throttlekit/limiter-service dev`,
+`pnpm --filter @throttlekit/aggregator dev`, `pnpm --filter @throttlekit/dashboard dev`.
 
 Run the limiter against throwaway containers, without `infra:up`:
 
@@ -218,7 +258,7 @@ Run the limiter against throwaway containers, without `infra:up`:
 **First request**
 
 ```bash
-# on first start the limiter creates an ADMIN key from TK_BOOTSTRAP_ADMIN_KEY (the Docker stack sets it; with option B, set it as above)
+# on first start the limiter creates an ADMIN key from TK_BOOTSTRAP_ADMIN_KEY (the Docker stack sets it; option B reads it from `.env`)
 curl -X POST localhost:8080/v1/rules -H "Authorization: Bearer tk_dev_admin_change_me" -H "Content-Type: application/json" \
   -d '{"name":"demo","algorithm":"SLIDING_WINDOW","limitCount":5,"windowSeconds":60,"failureMode":"FAIL_OPEN"}'
 curl -X POST localhost:8080/v1/keys -H "Authorization: Bearer tk_dev_admin_change_me" -H "Content-Type: application/json" \

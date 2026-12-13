@@ -11,6 +11,18 @@ A="Authorization: Bearer ${ADMIN_KEY:-tk_dev_admin_change_me}"
 J='Content-Type: application/json'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+# Fail early with a useful message instead of creating nothing and saving a junk key.
+status=$(curl -s -o /dev/null -w "%{http_code}" "$B/v1/rules" -H "$A" || true)
+if [ "$status" = "401" ] || [ "$status" = "403" ]; then
+  echo "The limiter at $B rejected the admin key (HTTP $status)." >&2
+  echo "Start it with TK_BOOTSTRAP_ADMIN_KEY=tk_dev_admin_change_me (first start on an empty database only)," >&2
+  echo "or pass the key you created: ADMIN_KEY=... deploy/demo/seed.sh" >&2
+  exit 1
+elif [ "$status" != "200" ]; then
+  echo "Could not reach the limiter at $B (HTTP $status). Is it running?" >&2
+  exit 1
+fi
+
 post() { curl -s -o /dev/null -w "%{http_code} " -X POST "$B$1" -H "$A" -H "$J" -d "$2"; }
 
 echo -n "rules:  "

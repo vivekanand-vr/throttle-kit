@@ -11,6 +11,14 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
 ];
 
+// Development: use the repo-root .env (the same file the aggregator reads). Variables already set in the
+// environment win; the file is absent in Docker builds, which is fine.
+try {
+  process.loadEnvFile(path.join(import.meta.dirname, "../../.env"));
+} catch {
+  // no .env
+}
+
 const nextConfig: NextConfig = {
   // Self-contained server bundle for the Docker image.
   output: "standalone",
