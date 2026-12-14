@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { CreatedServiceKey, ServiceKey } from "@throttlekit/contracts";
+import { Select } from "@/components/ui/select";
 import { errorMessage } from "@/lib/format";
 
 export function KeysManager() {
@@ -53,10 +54,16 @@ export function KeysManager() {
         <div className="card-title">Create a service key</div>
         <div className="flex flex-wrap items-center gap-2">
           <input className="input w-64" placeholder="orders-service" value={name} onChange={(e) => setName(e.target.value)} />
-          <select className="input" value={scope} onChange={(e) => setScope(e.target.value as "CHECK" | "ADMIN")}>
-            <option value="CHECK">CHECK: apps calling /v1/check</option>
-            <option value="ADMIN">ADMIN: manage rules and keys</option>
-          </select>
+          <Select
+            className="w-72"
+            aria-label="Key scope"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "CHECK", label: "CHECK: apps calling /v1/check" },
+              { value: "ADMIN", label: "ADMIN: manage rules and keys" },
+            ]}
+          />
           <button className="btn btn-primary" disabled={!name.trim()} onClick={create}>Create</button>
         </div>
         {created && (

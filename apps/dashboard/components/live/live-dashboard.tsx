@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Select } from "@/components/ui/select";
 import { formatNumber, formatTime, truncate } from "@/lib/format";
 
 type Point = { ts: number; allowed: number; blocked: number };
@@ -106,11 +107,11 @@ export function LiveDashboard() {
                 <XAxis dataKey="ts" tickFormatter={formatTime} minTickGap={60} stroke="rgba(255,255,255,0.4)" fontSize={11} />
                 <YAxis stroke="rgba(255,255,255,0.4)" fontSize={11} width={48} />
                 <Tooltip
-                  contentStyle={{ background: "#11141f", border: "1px solid rgba(255,255,255,0.15)" }}
+                  contentStyle={{ background: "#050a07", border: "1px solid rgba(255,255,255,0.15)" }}
                   labelFormatter={(v) => formatTime(Number(v))}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Area type="monotone" dataKey="allowed" name="allowed" stroke="#818cf8" fill="#818cf8" fillOpacity={0.2} isAnimationActive={false} />
+                <Area type="monotone" dataKey="allowed" name="allowed" stroke="#39ff14" fill="#39ff14" fillOpacity={0.2} isAnimationActive={false} />
                 <Area type="monotone" dataKey="blocked" name="throttled" stroke="#f87171" fill="#f87171" fillOpacity={0.25} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
@@ -134,12 +135,14 @@ export function LiveDashboard() {
       <div className="card">
         <div className="card-title flex items-center justify-between">
           <span>Top throttled clients · last 15 min</span>
-          <select className="input py-1 text-xs" value={ruleFilter} onChange={(e) => setRuleFilter(e.target.value)}>
-            <option value="">All rules</option>
-            {rules.map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </select>
+          <Select
+            small
+            className="w-44 normal-case tracking-normal"
+            aria-label="Filter by rule"
+            value={ruleFilter}
+            onChange={setRuleFilter}
+            options={[{ value: "", label: "All rules" }, ...rules.map((r) => ({ value: r, label: r }))]}
+          />
         </div>
         {top && top.length > 0 ? (
           <table className="table">

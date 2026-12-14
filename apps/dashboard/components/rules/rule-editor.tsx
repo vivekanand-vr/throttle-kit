@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Algorithm, FailureMode, Rule, RuleOverride, SimulateResponse } from "@throttlekit/contracts";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Select } from "@/components/ui/select";
 import { errorMessage } from "@/lib/format";
 
 const ALGORITHMS: { value: Algorithm; label: string }[] = [
@@ -115,9 +116,13 @@ export function RuleEditor({ rule }: { rule?: Rule }) {
           <input className="input w-full" value={form.description} onChange={(e) => set("description", e.target.value)} />
         </Field>
         <Field label="Algorithm">
-          <select className="input w-full" value={form.algorithm} onChange={(e) => set("algorithm", e.target.value as Algorithm)}>
-            {ALGORITHMS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-          </select>
+          <Select
+            className="w-full"
+            aria-label="Algorithm"
+            value={form.algorithm}
+            onChange={(v) => set("algorithm", v)}
+            options={ALGORITHMS.map((a) => ({ value: a.value, label: a.label }))}
+          />
         </Field>
         <Field label="Limit">
           <div className="flex items-center gap-2 text-sm">
@@ -245,12 +250,18 @@ function Simulator({ ruleName, draft }: { ruleName?: string; draft: Draft }) {
             <span className="text-white/60">requests over</span>
             <input className="input w-20" value={overSeconds} onChange={(e) => setOverSeconds(e.target.value)} />
             <span className="text-white/60">s</span>
-            <select className="input" value={shape} onChange={(e) => setShape(e.target.value)}>
-              <option value="UNIFORM">Uniform</option>
-              <option value="BURST_START">Burst at start</option>
-              <option value="BOUNDARY_ATTACK">Boundary attack</option>
-              <option value="RANDOM">Random</option>
-            </select>
+            <Select
+              className="w-48"
+              aria-label="Traffic shape"
+              value={shape}
+              onChange={setShape}
+              options={[
+                { value: "UNIFORM", label: "Uniform" },
+                { value: "BURST_START", label: "Burst at start" },
+                { value: "BOUNDARY_ATTACK", label: "Boundary attack" },
+                { value: "RANDOM", label: "Random" },
+              ]}
+            />
             <button className="btn btn-primary" onClick={run} disabled={running}>{running ? "Running…" : "Run"}</button>
           </div>
           <p className="text-xs text-white/40">Uses the form&apos;s current (unsaved) algorithm and numbers.</p>
@@ -263,8 +274,8 @@ function Simulator({ ruleName, draft }: { ruleName?: string; draft: Draft }) {
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="n" stroke="rgba(255,255,255,0.4)" fontSize={11} minTickGap={20} />
                     <YAxis stroke="rgba(255,255,255,0.4)" fontSize={11} width={36} />
-                    <Tooltip contentStyle={{ background: "#11141f", border: "1px solid rgba(255,255,255,0.15)" }} />
-                    <Bar dataKey="remaining" name="remaining (allowed)" fill="#4ade80" isAnimationActive={false} />
+                    <Tooltip contentStyle={{ background: "#050a07", border: "1px solid rgba(255,255,255,0.15)" }} />
+                    <Bar dataKey="remaining" name="remaining (allowed)" fill="#39ff14" isAnimationActive={false} />
                     <Bar dataKey="blocked" name="blocked" fill="#f87171" isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
