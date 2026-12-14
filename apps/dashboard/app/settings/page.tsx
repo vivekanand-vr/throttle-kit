@@ -43,7 +43,7 @@ export default async function SettingsPage() {
       </div>
       <div className="card text-sm">
         <div className="card-title">Service metrics</div>
-        <a className="text-blue-400 hover:underline" href={env.grafanaUrl} target="_blank" rel="noreferrer">Grafana</a>
+        <a className="text-indigo-300 hover:underline" href={env.grafanaUrl} target="_blank" rel="noreferrer">Grafana</a>
         <span className="text-white/50"> dashboards: service health, Redis, rules.</span>
       </div>
     </div>

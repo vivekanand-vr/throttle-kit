@@ -263,7 +263,7 @@ function Simulator({ ruleName, draft }: { ruleName?: string; draft: Draft }) {
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="n" stroke="rgba(255,255,255,0.4)" fontSize={11} minTickGap={20} />
                     <YAxis stroke="rgba(255,255,255,0.4)" fontSize={11} width={36} />
-                    <Tooltip contentStyle={{ background: "#11161d", border: "1px solid rgba(255,255,255,0.15)" }} />
+                    <Tooltip contentStyle={{ background: "#11141f", border: "1px solid rgba(255,255,255,0.15)" }} />
                     <Bar dataKey="remaining" name="remaining (allowed)" fill="#4ade80" isAnimationActive={false} />
                     <Bar dataKey="blocked" name="blocked" fill="#f87171" isAnimationActive={false} />
                   </BarChart>

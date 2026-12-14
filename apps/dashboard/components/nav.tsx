@@ -14,20 +14,25 @@ export function Nav({ authEnabled }: { authEnabled: boolean }) {
   const path = usePathname();
   if (path === "/login") return null;
   return (
-    <header className="border-b border-white/10">
+    <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#07090f]/70 backdrop-blur-xl">
       {!authEnabled && (
         <div className="bg-amber-500/15 px-6 py-1.5 text-center text-xs text-amber-300">
           No login: DASHBOARD_PASSWORD isn&apos;t set. Fine for local development, never for a shared environment.
         </div>
       )}
-      <nav className="mx-auto flex max-w-7xl items-center gap-7 px-6 py-4">
-        <Link href="/" className="font-semibold tracking-tight">ThrottleKit</Link>
-        <ul className="flex gap-5 text-sm">
+      <nav className="mx-auto flex max-w-7xl items-center gap-8 px-6 py-3">
+        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 shadow-md shadow-indigo-900/50">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="white" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+          </span>
+          ThrottleKit
+        </Link>
+        <ul className="flex gap-1 text-sm">
           {links.map((l) => {
             const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
             return (
               <li key={l.href}>
-                <Link href={l.href} className={active ? "border-b-2 border-blue-500 pb-1 text-white" : "text-white/60 hover:text-white"}>
+                <Link href={l.href} className={`rounded-lg px-3 py-1.5 transition ${active ? "bg-white/10 text-white" : "text-white/55 hover:bg-white/5 hover:text-white"}`}>
                   {l.label}
                 </Link>
               </li>

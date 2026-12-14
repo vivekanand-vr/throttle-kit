@@ -30,7 +30,7 @@ export default async function RulesPage() {
             <tbody>
               {rules.map((r) => (
                 <tr key={r.name}>
-                  <td><Link href={`/rules/${encodeURIComponent(r.name)}`} className="text-blue-400 hover:underline">{r.name}</Link></td>
+                  <td><Link href={`/rules/${encodeURIComponent(r.name)}`} className="text-indigo-300 hover:underline">{r.name}</Link></td>
                   <td className="font-mono text-xs">{r.algorithm}</td>
                   <td>{r.limitCount} / {formatWindow(r.windowSeconds)}</td>
                   <td>{r.burst ?? "–"}</td>

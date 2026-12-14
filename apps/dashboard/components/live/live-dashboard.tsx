@@ -84,7 +84,7 @@ export function LiveDashboard() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Live traffic</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Live traffic</h1>
         <div className="flex gap-2">
           <HealthPill label="Limiter" value={health?.limiter} />
           <HealthPill label="Redis" value={health?.redis} />
@@ -106,11 +106,11 @@ export function LiveDashboard() {
                 <XAxis dataKey="ts" tickFormatter={formatTime} minTickGap={60} stroke="rgba(255,255,255,0.4)" fontSize={11} />
                 <YAxis stroke="rgba(255,255,255,0.4)" fontSize={11} width={48} />
                 <Tooltip
-                  contentStyle={{ background: "#11161d", border: "1px solid rgba(255,255,255,0.15)" }}
+                  contentStyle={{ background: "#11141f", border: "1px solid rgba(255,255,255,0.15)" }}
                   labelFormatter={(v) => formatTime(Number(v))}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Area type="monotone" dataKey="allowed" name="allowed" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.2} isAnimationActive={false} />
+                <Area type="monotone" dataKey="allowed" name="allowed" stroke="#818cf8" fill="#818cf8" fillOpacity={0.2} isAnimationActive={false} />
                 <Area type="monotone" dataKey="blocked" name="throttled" stroke="#f87171" fill="#f87171" fillOpacity={0.25} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
