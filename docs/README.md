@@ -77,4 +77,4 @@ Needs Chrome or Edge (set `CHROME_PATH` if it isn't found). The first run downlo
 
 ## Screenshots
 
-[screenshots/](screenshots): `dashboard-login`, `dashboard-live`, `dashboard-rules`, `dashboard-rule-editor` (fixed window, boundary attack), `dashboard-simulator-sliding`, `dashboard-keys`, `dashboard-settings`, `grafana-service-health`, `grafana-rules`.
+[screenshots/](screenshots): `dashboard-login`, `dashboard-live`, `dashboard-rules`, `dashboard-rule-editor` (fixed window, boundary attack), `dashboard-simulator-sliding`, `dashboard-keys`, `dashboard-settings`, `grafana-service-health`, `grafana-rules`. The dashboard ones show the real UI with sample data that mirrors the demo seed; the Grafana ones come from a running stack.

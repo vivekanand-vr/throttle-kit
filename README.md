@@ -54,7 +54,7 @@ The four algorithms, with worked examples and the real scripts: **[docs/ALGORITH
 | **Rule editor and simulator** (a fixed window lets 20 through a boundary attack against a limit of 10) | **Service keys** (shown once, revocable instantly) |
 | ![Rule editor](docs/screenshots/dashboard-rule-editor.png) | ![Keys](docs/screenshots/dashboard-keys.png) |
 
-More: [login](docs/screenshots/dashboard-login.png), [settings](docs/screenshots/dashboard-settings.png), [Grafana service health](docs/screenshots/grafana-service-health.png), [Grafana rules](docs/screenshots/grafana-rules.png).
+Dashboard screenshots show the real UI with sample data. More: [login](docs/screenshots/dashboard-login.png), [settings](docs/screenshots/dashboard-settings.png), [Grafana service health](docs/screenshots/grafana-service-health.png), [Grafana rules](docs/screenshots/grafana-rules.png).
 
 ---
 
@@ -152,7 +152,7 @@ throttlekit/
 │   ├── README.md · PRODUCT.md · ALGORITHMS.md · DEMO.md · HANDOVER.md
 │   ├── notes/                              design.md (trade-offs, rejected options) · benchmarks.md (measured numbers)
 │   ├── diagrams/ (src/ → *.png)            diagram sources (Mermaid, HTML) and the rendered images
-│   ├── screenshots/                        real dashboard and Grafana screenshots
+│   ├── screenshots/                        dashboard (sample data) and Grafana screenshots
 │   └── ci/                                 the GitHub Actions workflow (written, not yet enabled) and how to enable it
 │
 ├── scripts/

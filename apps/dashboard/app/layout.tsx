@@ -11,9 +11,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen antialiased">
+      <body className="min-h-screen antialiased md:flex">
         <Nav authEnabled={authEnabled()} />
-        <main className="mx-auto max-w-7xl px-6 py-8">{children}</main>
+        <main className="min-w-0 flex-1 px-5 py-8 md:px-12 md:py-10">
+          <div className="mx-auto max-w-5xl">{children}</div>
+        </main>
       </body>
     </html>
   );

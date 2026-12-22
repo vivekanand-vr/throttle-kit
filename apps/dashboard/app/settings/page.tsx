@@ -1,3 +1,5 @@
+import { PageHeader } from "@/components/ui/page-header";
+import { Status } from "@/components/ui/status";
 import { env } from "@/lib/env";
 import { authEnabled, requireSession } from "@/lib/session";
 
@@ -18,34 +20,30 @@ export default async function SettingsPage() {
     probe(`${env.limiterManagementUrl}/actuator/health`),
     probe(`${env.aggregatorUrl}/health`),
   ]);
-  const rows: [string, string, string][] = [
-    ["Limiter API", env.limiterUrl, ""],
-    ["Limiter health", env.limiterManagementUrl, limiter],
-    ["Aggregator", env.aggregatorUrl, aggregator],
-    ["Admin key", env.adminKey ? `${env.adminKey.slice(0, 12)}…` : "not set (TK_ADMIN_KEY)", env.adminKey ? "" : "missing"],
+  const rows: [string, React.ReactNode, string][] = [
+    ["Limiter API", <Mono key="v">{env.limiterUrl}</Mono>, ""],
+    ["Limiter health", <Mono key="v">{env.limiterManagementUrl}</Mono>, limiter],
+    ["Aggregator", <Mono key="v">{env.aggregatorUrl}</Mono>, aggregator],
+    ["Admin key", env.adminKey ? <Mono key="v">{env.adminKey.slice(0, 12)}…</Mono> : "not set (TK_ADMIN_KEY)", env.adminKey ? "" : "missing"],
     ["Login", authEnabled() ? "password (DASHBOARD_PASSWORD)" : "off: anyone who can reach this page is admin", ""],
+    ["Service metrics", <a key="v" className="link" href={env.grafanaUrl} target="_blank" rel="noreferrer">Open Grafana</a>, ""],
   ];
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">Settings</h1>
-      <div className="card">
-        <table className="table">
-          <tbody>
-            {rows.map(([k, v, s]) => (
-              <tr key={k}>
-                <td className="w-48 text-white/60">{k}</td>
-                <td className="font-mono text-xs">{v}</td>
-                <td>{s && <span className={`pill ${s === "ok" ? "pill-ok" : "pill-bad"}`}>{s}</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="card text-sm">
-        <div className="card-title">Service metrics</div>
-        <a className="text-[#39ff14] hover:underline" href={env.grafanaUrl} target="_blank" rel="noreferrer">Grafana</a>
-        <span className="text-white/50"> dashboards: service health, Redis, rules.</span>
-      </div>
-    </div>
+    <>
+      <PageHeader title="Settings">Read-only. These come from the dashboard&apos;s environment variables.</PageHeader>
+      <dl className="border-t border-line text-sm">
+        {rows.map(([label, value, state]) => (
+          <div key={label} className="grid gap-x-6 gap-y-1 border-b border-line py-3.5 sm:grid-cols-[11rem_1fr_auto]">
+            <dt className="text-muted">{label}</dt>
+            <dd className="min-w-0 break-words">{value}</dd>
+            {state && <dd><Status tone={state === "ok" ? "good" : "bad"}>{state}</Status></dd>}
+          </div>
+        ))}
+      </dl>
+    </>
   );
+}
+
+function Mono({ children }: { children: React.ReactNode }) {
+  return <span className="font-mono text-[13px]">{children}</span>;
 }

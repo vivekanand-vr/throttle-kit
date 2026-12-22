@@ -1,3 +1,5 @@
+import type { Algorithm } from "@throttlekit/contracts";
+
 export function formatNumber(n: number, digits = 0): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
@@ -24,4 +26,17 @@ export async function errorMessage(res: Response): Promise<string> {
   } catch {
     return `HTTP ${res.status}`;
   }
+}
+
+const ALGORITHM_LABELS: Record<Algorithm, string> = {
+  SLIDING_WINDOW: "Sliding window counter",
+  TOKEN_BUCKET: "Token bucket",
+  LEAKY_BUCKET: "Leaky bucket",
+  FIXED_WINDOW: "Fixed window",
+};
+
+export const ALGORITHMS = Object.entries(ALGORITHM_LABELS).map(([value, label]) => ({ value: value as Algorithm, label }));
+
+export function formatAlgorithm(a: Algorithm): string {
+  return ALGORITHM_LABELS[a];
 }

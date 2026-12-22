@@ -1,172 +1,129 @@
 @import "tailwindcss";
 
+/* One neutral scale, light and dark, following the OS setting. Colour is reserved for data and state:
+   --allowed / --throttled are the two chart series; --good / --warn / --bad are status only. */
 :root {
-  --background: #020403;
-  --foreground: #d8f5e0;
-  --surface: rgba(6, 14, 9, 0.8);
-  --neon: #39ff14;
-  --neon-dim: rgba(57, 255, 20, 0.35);
-  --border: rgba(57, 255, 20, 0.14);
+  --page: #ffffff;
+  --subtle: #f6f6f6;
+  --raised: #ffffff;
+  --line: #e7e7e7;
+  --control: #d2d2d2;
+  --ink: #171717;
+  --muted: #666666;
+
+  --allowed: #257de0;
+  --throttled: #f47230;
+
+  --good: #0a8a1c;
+  --warn: #8f5a00;
+  --warn-bg: #fdf5e4;
+  --bad: #c42b2c;
+  --bad-bg: #fdf0f0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111111;
+    --subtle: #1b1b1b;
+    --raised: #1b1b1b;
+    --line: #292929;
+    --control: #3d3d3d;
+    --ink: #ededed;
+    --muted: #9c9c9c;
+
+    --allowed: #338ced;
+    --throttled: #e76624;
+
+    --good: #53c556;
+    --warn: #f0b544;
+    --warn-bg: #292113;
+    --bad: #f47c7c;
+    --bad-bg: #2c1919;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-subtle: var(--subtle);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-allowed: var(--allowed);
+  --color-throttled: var(--throttled);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 
 body {
-  background:
-    radial-gradient(900px 480px at 8% -10%, rgba(57, 255, 20, 0.09), transparent 60%),
-    radial-gradient(700px 420px at 100% 0%, rgba(0, 255, 140, 0.06), transparent 60%),
-    var(--background);
-  background-attachment: fixed;
-  color: var(--foreground);
+  background: var(--page);
+  color: var(--ink);
 }
 
-::selection {
-  background: rgba(57, 255, 20, 0.35);
-  color: #fff;
+@layer base {
+  button:not(:disabled),
+  [role="option"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {
-  .card {
-    @apply rounded-2xl p-5 backdrop-blur-sm;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(57, 255, 20, 0.02);
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-  .card:hover {
-    border-color: var(--neon-dim);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), 0 0 18px rgba(57, 255, 20, 0.08);
-  }
-  .card-title {
-    @apply mb-3 text-[11px] font-semibold uppercase tracking-[0.14em];
-    color: rgba(57, 255, 20, 0.65);
-  }
-  .input,
-  .dd-trigger {
-    @apply rounded-lg px-3 py-2 text-sm text-white outline-none transition placeholder:text-white/30;
-    background: rgba(0, 0, 0, 0.55);
-    border: 1px solid rgba(57, 255, 20, 0.2);
-  }
-  .input:hover,
-  .dd-trigger:hover {
-    border-color: rgba(57, 255, 20, 0.4);
-  }
-  .input:focus,
-  .dd-trigger:focus-visible {
-    border-color: var(--neon);
-    box-shadow: 0 0 0 3px rgba(57, 255, 20, 0.15), 0 0 12px rgba(57, 255, 20, 0.25);
+  .section-title {
+    @apply text-base font-semibold;
   }
 
-  /* Custom dropdown (components/ui/select.tsx) */
-  .dd {
-    @apply relative inline-block;
+  .input {
+    @apply h-9 rounded-md border border-control bg-page px-3 text-sm text-ink transition-colors placeholder:text-muted hover:border-muted disabled:border-line disabled:bg-subtle disabled:text-muted;
   }
-  .dd-trigger {
-    @apply flex w-full cursor-pointer items-center justify-between gap-2 text-left;
-  }
-  .dd-trigger[aria-expanded="true"] {
-    border-color: var(--neon);
-    box-shadow: 0 0 0 3px rgba(57, 255, 20, 0.15), 0 0 12px rgba(57, 255, 20, 0.25);
-  }
-  .dd-small {
-    @apply py-1 text-xs;
-  }
-  .dd-icon {
-    @apply shrink-0 transition-transform;
-    color: var(--neon);
-  }
-  .dd-icon-open {
-    transform: scale(1.1);
-    filter: drop-shadow(0 0 4px var(--neon));
-  }
-  .dd-menu {
-    @apply absolute left-0 right-0 z-40 mt-1.5 max-h-64 min-w-max overflow-auto rounded-xl p-1;
-    background: #050a07;
-    border: 1px solid var(--neon-dim);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 22px rgba(57, 255, 20, 0.12);
-  }
-  .dd-option {
-    @apply flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm normal-case tracking-normal text-white/80;
-  }
-  .dd-active {
-    background: rgba(57, 255, 20, 0.1);
-    color: #fff;
-  }
-  .dd-selected {
-    color: var(--neon);
-    font-weight: 600;
+  .input:focus-visible {
+    outline-offset: -1px;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition active:scale-[0.98] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
-    border: 1px solid rgba(57, 255, 20, 0.25);
-    background: rgba(57, 255, 20, 0.03);
-  }
-  .btn:hover:not(:disabled) {
-    border-color: var(--neon);
-    background: rgba(57, 255, 20, 0.1);
-    box-shadow: 0 0 12px rgba(57, 255, 20, 0.25);
-  }
-  .btn:focus-visible {
-    box-shadow: 0 0 0 3px rgba(57, 255, 20, 0.3);
+    @apply inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-control px-3.5 text-sm font-medium transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-45;
   }
   .btn-primary {
-    color: #021208;
-    font-weight: 700;
-    border-color: transparent;
-    background: linear-gradient(135deg, #7dff4a, #39ff14 55%, #00e676);
-    box-shadow: 0 0 16px rgba(57, 255, 20, 0.4);
-  }
-  .btn-primary:hover:not(:disabled) {
-    border-color: transparent;
-    background: linear-gradient(135deg, #9bff6e, #52ff30 55%, #1aff8a);
-    box-shadow: 0 0 24px rgba(57, 255, 20, 0.65);
+    @apply border-ink bg-ink text-page hover:bg-ink/85;
   }
   .btn-danger {
-    @apply text-red-400;
-    border-color: rgba(248, 113, 113, 0.4);
-    background: transparent;
-  }
-  .btn-danger:hover:not(:disabled) {
-    border-color: #f87171;
-    background: rgba(248, 113, 113, 0.1);
-    box-shadow: 0 0 12px rgba(248, 113, 113, 0.25);
+    @apply text-bad hover:border-bad hover:bg-bad-bg;
   }
 
-  .pill {
-    @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset;
-  }
-  .pill-ok {
-    @apply ring-[#39ff14]/30;
-    background: rgba(57, 255, 20, 0.1);
-    color: var(--neon);
-    text-shadow: 0 0 8px rgba(57, 255, 20, 0.5);
-  }
-  .pill-warn {
-    @apply bg-amber-500/12 text-amber-300 ring-amber-400/25;
-  }
-  .pill-bad {
-    @apply bg-red-500/12 text-red-300 ring-red-400/25;
+  .link {
+    @apply font-medium underline decoration-control underline-offset-4 transition-colors hover:decoration-ink;
   }
 
+  /* Wrap in .table-wrap: wide tables scroll inside it instead of widening the page. */
+  .table-wrap {
+    @apply relative overflow-x-auto;
+  }
   .table {
     @apply w-full text-left text-sm tabular-nums;
   }
   .table th {
-    @apply px-2 py-2 text-[11px] font-semibold uppercase tracking-wider;
-    color: rgba(57, 255, 20, 0.55);
-    border-bottom: 1px solid var(--border);
+    @apply whitespace-nowrap border-b border-line py-2 pr-6 font-normal text-muted;
   }
   .table td {
-    @apply px-2 py-2.5;
-    border-bottom: 1px solid rgba(57, 255, 20, 0.05);
+    @apply border-b border-line py-3 pr-6;
   }
-  .table tbody tr {
-    transition: background 0.12s ease;
+  .table th:last-child,
+  .table td:last-child {
+    @apply pr-0;
   }
-  .table tbody tr:hover {
-    background: rgba(57, 255, 20, 0.04);
+  .table .num {
+    @apply text-right;
   }
 }

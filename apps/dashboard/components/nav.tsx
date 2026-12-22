@@ -10,42 +10,43 @@ const links = [
   { href: "/settings", label: "Settings" },
 ];
 
+/** Sidebar on desktop, a compact two-row header on small screens. */
 export function Nav({ authEnabled }: { authEnabled: boolean }) {
   const path = usePathname();
   if (path === "/login") return null;
   return (
-    <header className="sticky top-0 z-20 border-b border-[#39ff14]/15 bg-[#020403]/75 backdrop-blur-xl">
-      {!authEnabled && (
-        <div className="bg-amber-500/15 px-6 py-1.5 text-center text-xs text-amber-300">
-          No login: DASHBOARD_PASSWORD isn&apos;t set. Fine for local development, never for a shared environment.
-        </div>
-      )}
-      <nav className="mx-auto flex max-w-7xl items-center gap-8 px-6 py-3">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-lime-300 to-emerald-500 shadow-[0_0_14px_rgba(57,255,20,0.55)]">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="#021208" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-          </span>
-          ThrottleKit
-        </Link>
-        <ul className="flex gap-1 text-sm">
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-3 md:sticky md:top-0 md:h-screen md:w-52 md:shrink-0 md:flex-col md:flex-nowrap md:items-stretch md:gap-8 md:border-r md:border-b-0 md:px-4 md:py-10">
+      <Link href="/" className="font-semibold md:px-3">ThrottleKit</Link>
+      <nav aria-label="Main" className="order-last w-full md:order-none">
+        <ul className="-mx-3 flex gap-1 text-sm md:mx-0 md:flex-col">
           {links.map((l) => {
             const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
             return (
               <li key={l.href}>
-                <Link href={l.href} className={`rounded-lg px-3 py-1.5 transition ${active ? "bg-[#39ff14]/10 text-[#39ff14] shadow-[inset_0_0_0_1px_rgba(57,255,20,0.25)]" : "text-white/55 hover:bg-[#39ff14]/5 hover:text-white"}`}>
+                <Link
+                  href={l.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`block rounded-md px-3 py-1.5 transition-colors ${active ? "bg-subtle font-medium" : "text-muted hover:text-ink"}`}
+                >
                   {l.label}
                 </Link>
               </li>
             );
           })}
         </ul>
-        <span className="flex-1" />
-        {authEnabled && (
-          <form action="/api/logout" method="post">
-            <button className="text-sm text-white/60 hover:text-white">Sign out</button>
-          </form>
-        )}
       </nav>
+      <div className="ml-auto md:mt-auto md:ml-0">
+        {authEnabled ? (
+          <form action="/api/logout" method="post">
+            <button className="rounded-md text-sm text-muted transition-colors hover:text-ink md:px-3">Sign out</button>
+          </form>
+        ) : (
+          <p className="rounded-md bg-warn-bg px-3 py-1.5 text-xs text-warn md:py-2.5 md:leading-relaxed">
+            <strong className="font-semibold">Login is off.</strong>
+            <span className="hidden md:inline"> Anyone who can reach this page is an admin. Set DASHBOARD_PASSWORD before sharing it.</span>
+          </p>
+        )}
+      </div>
     </header>
   );
 }

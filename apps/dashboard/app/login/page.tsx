@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
 export default function LoginPage() {
   if (!authEnabled()) redirect("/");
   return (
-    <div className="mx-auto mt-24 max-w-sm card">
-      <h1 className="mb-1 text-xl font-semibold">ThrottleKit</h1>
-      <p className="mb-6 text-sm text-white/60">Sign in to manage rate limits.</p>
+    <div className="mx-auto mt-[18vh] max-w-xs">
+      <h1 className="text-2xl font-semibold tracking-tight">ThrottleKit</h1>
+      <p className="mt-1 mb-8 text-sm text-muted">Sign in to manage rate limits.</p>
       <LoginForm />
     </div>
   );

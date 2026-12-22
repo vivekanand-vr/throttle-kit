@@ -4,16 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Algorithm, FailureMode, Rule, RuleOverride, SimulateResponse } from "@throttlekit/contracts";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
+import { axisProps, ChartTooltip, gridProps, LegendKey } from "@/components/ui/chart";
 import { Select } from "@/components/ui/select";
-import { errorMessage } from "@/lib/format";
+import { ErrorNote } from "@/components/ui/status";
+import { Switch } from "@/components/ui/switch";
+import { ALGORITHMS, errorMessage } from "@/lib/format";
 
-const ALGORITHMS: { value: Algorithm; label: string }[] = [
-  { value: "SLIDING_WINDOW", label: "Sliding window counter" },
-  { value: "TOKEN_BUCKET", label: "Token bucket" },
-  { value: "LEAKY_BUCKET", label: "Leaky bucket" },
-  { value: "FIXED_WINDOW", label: "Fixed window" },
-];
 const usesBurst = (a: Algorithm) => a === "TOKEN_BUCKET" || a === "LEAKY_BUCKET";
 
 type Form = {
@@ -56,6 +53,9 @@ export function RuleEditor({ rule }: { rule?: Rule }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const setOverride = (i: number, patch: Partial<Form["overrides"][number]>) =>
+    set("overrides", form.overrides.map((o, j) => (j === i ? { ...o, ...patch } : o)));
 
   const body = () => ({
     name: form.name.trim(),
@@ -105,83 +105,83 @@ export function RuleEditor({ rule }: { rule?: Rule }) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      <div className="card space-y-4">
-        <div className="card-title">{isNew ? "Create rule" : `Edit rule · v${rule.version}`}</div>
-        <Field label="Name">
-          <input className="input w-full font-mono" value={form.name} disabled={!isNew}
-            onChange={(e) => set("name", e.target.value)} placeholder="payments-strict" />
+    <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-16">
+      <form
+        className="space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        {isNew && (
+          <Field label="Name" htmlFor="rule-name">
+            <input id="rule-name" className="input w-full" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="payments-strict" />
+          </Field>
+        )}
+        <Field label="Description" htmlFor="rule-description">
+          <input id="rule-description" className="input w-full" value={form.description} onChange={(e) => set("description", e.target.value)} />
         </Field>
-        <Field label="Description">
-          <input className="input w-full" value={form.description} onChange={(e) => set("description", e.target.value)} />
+        <Field label="Algorithm" htmlFor="rule-algorithm">
+          <Select id="rule-algorithm" className="w-full" value={form.algorithm} onChange={(v) => set("algorithm", v)} options={ALGORITHMS} />
         </Field>
-        <Field label="Algorithm">
-          <Select
-            className="w-full"
-            aria-label="Algorithm"
-            value={form.algorithm}
-            onChange={(v) => set("algorithm", v)}
-            options={ALGORITHMS.map((a) => ({ value: a.value, label: a.label }))}
-          />
-        </Field>
-        <Field label="Limit">
-          <div className="flex items-center gap-2 text-sm">
-            <input className="input w-24" inputMode="numeric" value={form.limitCount} onChange={(e) => set("limitCount", e.target.value)} />
-            <span className="text-white/60">requests per</span>
-            <input className="input w-24" inputMode="numeric" value={form.windowSeconds} onChange={(e) => set("windowSeconds", e.target.value)} />
-            <span className="text-white/60">seconds</span>
+        <Field label="Limit" htmlFor="rule-limit">
+          <div className="flex items-center gap-2.5 text-sm text-muted">
+            <input id="rule-limit" className="input w-24" inputMode="numeric" value={form.limitCount} onChange={(e) => set("limitCount", e.target.value)} />
+            requests per
+            <input aria-label="Window in seconds" className="input w-24" inputMode="numeric" value={form.windowSeconds} onChange={(e) => set("windowSeconds", e.target.value)} />
+            seconds
           </div>
         </Field>
         {usesBurst(form.algorithm) && (
-          <Field label="Burst">
-            <div className="flex items-center gap-2 text-sm">
-              <input className="input w-24" inputMode="numeric" value={form.burst} placeholder="= limit" onChange={(e) => set("burst", e.target.value)} />
-              <span className="text-white/50">bucket capacity; empty = the limit</span>
-            </div>
+          <Field label="Burst" htmlFor="rule-burst" hint="Bucket capacity. Leave empty to use the limit.">
+            <input id="rule-burst" className="input w-24" inputMode="numeric" value={form.burst} placeholder={form.limitCount} onChange={(e) => set("burst", e.target.value)} />
           </Field>
         )}
-        <Field label="On Redis failure">
-          <div className="flex gap-2">
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-sm font-medium">On Redis failure</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
             {(["FAIL_OPEN", "FAIL_CLOSED"] as FailureMode[]).map((m) => (
-              <button key={m} type="button" className={`btn ${form.failureMode === m ? "btn-primary" : ""}`} onClick={() => set("failureMode", m)}>
+              <label key={m} className="flex cursor-pointer items-center gap-2 py-1">
+                <input type="radio" name="failureMode" className="size-4 accent-ink" checked={form.failureMode === m} onChange={() => set("failureMode", m)} />
                 {m === "FAIL_OPEN" ? "Fail-open (limit locally)" : "Fail-closed (block)"}
-              </button>
+              </label>
             ))}
           </div>
-        </Field>
-        <Field label="Enabled">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-        </Field>
-        <Field label="Overrides">
-          <div className="space-y-2">
+        </fieldset>
+        <div className="flex items-center justify-between border-y border-line py-3.5">
+          <label htmlFor="rule-enabled" className="text-sm font-medium">Enabled</label>
+          <Switch id="rule-enabled" checked={form.enabled} onChange={(v) => set("enabled", v)} />
+        </div>
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-medium">Overrides</legend>
+          <p className="mt-1 mb-3 text-sm text-muted">
+            Match <code className="font-mono text-[13px]">key:&lt;identity&gt;</code> or <code className="font-mono text-[13px]">tier:&lt;tier&gt;</code>. Identity overrides win over tier overrides.
+          </p>
+          <div className="space-y-2.5">
             {form.overrides.map((o, i) => (
-              <div key={i} className="flex items-center gap-2 text-sm">
-                <input className="input w-44 font-mono" placeholder="tier:enterprise" value={o.match}
-                  onChange={(e) => set("overrides", form.overrides.map((x, j) => (j === i ? { ...x, match: e.target.value } : x)))} />
-                <input className="input w-20" value={o.limitCount}
-                  onChange={(e) => set("overrides", form.overrides.map((x, j) => (j === i ? { ...x, limitCount: e.target.value } : x)))} />
-                <span className="text-white/50">/</span>
-                <input className="input w-20" value={o.windowSeconds}
-                  onChange={(e) => set("overrides", form.overrides.map((x, j) => (j === i ? { ...x, windowSeconds: e.target.value } : x)))} />
-                <span className="text-white/50">s</span>
-                <button type="button" className="text-white/50 hover:text-red-400" onClick={() => set("overrides", form.overrides.filter((_, j) => j !== i))}>✕</button>
+              <div key={i} className="flex items-center gap-2 text-sm text-muted">
+                <input aria-label="Match" className="input min-w-0 flex-1 font-mono text-[13px]" placeholder="tier:enterprise" value={o.match} onChange={(e) => setOverride(i, { match: e.target.value })} />
+                <input aria-label="Limit" className="input w-16 sm:w-20" inputMode="numeric" value={o.limitCount} onChange={(e) => setOverride(i, { limitCount: e.target.value })} />
+                /
+                <input aria-label="Window in seconds" className="input w-14 sm:w-18" inputMode="numeric" value={o.windowSeconds} onChange={(e) => setOverride(i, { windowSeconds: e.target.value })} />
+                s
+                <button type="button" aria-label="Remove override" className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-subtle hover:text-ink" onClick={() => set("overrides", form.overrides.filter((_, j) => j !== i))}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                </button>
               </div>
             ))}
             <button type="button" className="btn" onClick={() => set("overrides", [...form.overrides, { match: "tier:", limitCount: form.limitCount, windowSeconds: form.windowSeconds, burst: "" }])}>
-              + Add override
+              Add override
             </button>
-            <p className="text-xs text-white/40">Match <code>key:&lt;identity&gt;</code> or <code>tier:&lt;tier&gt;</code>. Identity overrides win over tier overrides.</p>
           </div>
-        </Field>
-        {error && <p className="rounded-lg bg-red-500/10 p-3 text-sm text-red-400">{error}</p>}
-        <div className="flex justify-between pt-2">
-          <div>{!isNew && <button className="btn btn-danger" onClick={remove}>Delete</button>}</div>
-          <div className="flex gap-2">
-            <Link href="/rules" className="btn">Cancel</Link>
-            <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save rule"}</button>
-          </div>
+        </fieldset>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <div className="flex gap-2.5 border-t border-line pt-6">
+          <button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button>
+          <Link href="/rules" className="btn">Cancel</Link>
+          {!isNew && <button type="button" className="btn btn-danger ml-auto" onClick={remove}>Delete</button>}
         </div>
-      </div>
+      </form>
       <Simulator ruleName={rule?.name} draft={{
         algorithm: form.algorithm,
         limitCount: num(form.limitCount),
@@ -192,12 +192,13 @@ export function RuleEditor({ rule }: { rule?: Rule }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: string; children: React.ReactNode }) {
   return (
-    <label className="grid grid-cols-[140px_1fr] items-start gap-3">
-      <span className="pt-2 text-sm text-white/60">{label}</span>
-      <div>{children}</div>
-    </label>
+    <div>
+      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium">{label}</label>
+      {children}
+      {hint && <p className="mt-1.5 text-sm text-muted">{hint}</p>}
+    </div>
   );
 }
 
@@ -231,73 +232,96 @@ function Simulator({ ruleName, draft }: { ruleName?: string; draft: Draft }) {
     setResult((await res.json()) as SimulateResponse);
   }
 
+  // A blocked request has nothing remaining, so it is drawn as a dot on the baseline instead of a bar.
   const chart = (result?.timeline ?? []).map((p, i) => ({
     n: i + 1,
-    remaining: p.allowed ? p.remaining : 0,
-    blocked: p.allowed ? 0 : 1,
+    remaining: p.allowed ? p.remaining : null,
+    blocked: p.allowed ? null : 0,
   }));
 
   return (
-    <div className="card space-y-4">
-      <div className="card-title">Simulator · real scripts, synthetic time, nothing saved</div>
+    <section>
+      <h2 className="section-title">Simulator</h2>
       {!ruleName ? (
-        <p className="text-sm text-white/50">Save the rule first; then you can preview changes here before saving them.</p>
+        <p className="mt-1 text-sm text-muted">Save the rule first; then you can preview changes here before saving them.</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-white/60">Send</span>
-            <input className="input w-20" value={requests} onChange={(e) => setRequests(e.target.value)} />
-            <span className="text-white/60">requests over</span>
-            <input className="input w-20" value={overSeconds} onChange={(e) => setOverSeconds(e.target.value)} />
-            <span className="text-white/60">s</span>
-            <Select
-              className="w-48"
-              aria-label="Traffic shape"
-              value={shape}
-              onChange={setShape}
-              options={[
-                { value: "UNIFORM", label: "Uniform" },
-                { value: "BURST_START", label: "Burst at start" },
-                { value: "BOUNDARY_ATTACK", label: "Boundary attack" },
-                { value: "RANDOM", label: "Random" },
-              ]}
-            />
-            <button className="btn btn-primary" onClick={run} disabled={running}>{running ? "Running…" : "Run"}</button>
-          </div>
-          <p className="text-xs text-white/40">Uses the form&apos;s current (unsaved) algorithm and numbers.</p>
-          {error && <p className="rounded-lg bg-red-500/10 p-3 text-sm text-red-400">{error}</p>}
+          <p className="mt-1 mb-5 text-sm text-muted">Tries the unsaved algorithm and numbers with the real scripts. Nothing is saved.</p>
+          <form
+            className="flex flex-wrap items-center gap-2.5 text-sm text-muted"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run();
+            }}
+          >
+            <input aria-label="Requests" className="input w-18" inputMode="numeric" value={requests} onChange={(e) => setRequests(e.target.value)} />
+            requests over
+            <input aria-label="Seconds" className="input w-18" inputMode="numeric" value={overSeconds} onChange={(e) => setOverSeconds(e.target.value)} />
+            seconds
+            <div className="flex w-full gap-2.5">
+              <Select
+                className="min-w-0 flex-1"
+                aria-label="Traffic shape"
+                value={shape}
+                onChange={setShape}
+                options={[
+                  { value: "UNIFORM", label: "Uniform" },
+                  { value: "BURST_START", label: "Burst at start" },
+                  { value: "BOUNDARY_ATTACK", label: "Boundary attack" },
+                  { value: "RANDOM", label: "Random" },
+                ]}
+              />
+              <button className="btn text-ink" disabled={running}>{running ? "Running…" : "Run"}</button>
+            </div>
+          </form>
+          {error && <div className="mt-5"><ErrorNote>{error}</ErrorNote></div>}
           {result && (
-            <>
+            <div className="mt-8">
+              <dl className="mb-8 flex gap-10">
+                <Stat label="Allowed" value={String(result.allowed)} />
+                <Stat label="Blocked" value={String(result.blocked)} />
+                <Stat label="First block at" value={result.firstBlockAt ? `#${result.firstBlockAt}` : "–"} />
+              </dl>
+              <div className="mb-3 flex gap-5">
+                <LegendKey series="allowed">Remaining after request</LegendKey>
+                <LegendKey series="throttled">Blocked</LegendKey>
+              </div>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chart} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                    <XAxis dataKey="n" stroke="rgba(255,255,255,0.4)" fontSize={11} minTickGap={20} />
-                    <YAxis stroke="rgba(255,255,255,0.4)" fontSize={11} width={36} />
-                    <Tooltip contentStyle={{ background: "#050a07", border: "1px solid rgba(255,255,255,0.15)" }} />
-                    <Bar dataKey="remaining" name="remaining (allowed)" fill="#39ff14" isAnimationActive={false} />
-                    <Bar dataKey="blocked" name="blocked" fill="#f87171" isAnimationActive={false} />
-                  </BarChart>
+                  <ComposedChart data={chart} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
+                    <CartesianGrid {...gridProps} />
+                    <XAxis {...axisProps} dataKey="n" minTickGap={20} tickMargin={8} />
+                    <YAxis {...axisProps} axisLine={false} width={36} allowDecimals={false} />
+                    <Tooltip
+                      isAnimationActive={false}
+                      cursor={{ fill: "var(--subtle)" }}
+                      content={({ active, label }) => {
+                        const p = chart[Number(label) - 1];
+                        if (!active || !p) return null;
+                        const row = p.remaining === null
+                          ? ({ series: "throttled", label: "Blocked", value: "" } as const)
+                          : ({ series: "allowed", label: "Remaining", value: String(p.remaining) } as const);
+                        return <ChartTooltip title={`Request ${p.n}`} rows={[row]} />;
+                      }}
+                    />
+                    <Bar dataKey="remaining" fill="var(--allowed)" radius={[3, 3, 0, 0]} maxBarSize={20} isAnimationActive={false} />
+                    <Scatter dataKey="blocked" fill="var(--throttled)" isAnimationActive={false} />
+                  </ComposedChart>
                 </ResponsiveContainer>
               </div>
-              <div className="grid grid-cols-3 gap-3">
-                <Stat label="Allowed" value={String(result.allowed)} tone="text-green-400" />
-                <Stat label="Blocked" value={String(result.blocked)} tone="text-red-400" />
-                <Stat label="First block at" value={result.firstBlockAt ? `#${result.firstBlockAt}` : "–"} />
-              </div>
-            </>
+            </div>
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }
 
-function Stat({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-white/10 p-3">
-      <div className="text-xs text-white/50">{label}</div>
-      <div className={`text-2xl font-semibold ${tone}`}>{value}</div>
+    <div>
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="mt-1 text-2xl font-semibold tracking-tight">{value}</dd>
     </div>
   );
 }

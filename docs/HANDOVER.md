@@ -188,7 +188,7 @@ redis-server --maxmemory <size> --maxmemory-policy volatile-ttl --appendonly no
 ## 6. First day: from install to a protected endpoint
 
 1. **Start** the stack with the production configuration of §5.3, with `TK_BOOTSTRAP_ADMIN_KEY` set to a one-time value.
-2. **Verify**: `GET /actuator/health/readiness` on 8081 is `UP`; the dashboard's four pills are green.
+2. **Verify**: `GET /actuator/health/readiness` on 8081 is `UP`; the dashboard's four status dots are green.
 3. **Create real keys** (dashboard → Keys, or the API):
    - one **ADMIN** key for the dashboard server (`TK_ADMIN_KEY`),
    - one **CHECK** key **per calling application** (so you can revoke one app without touching the others).
@@ -272,14 +272,14 @@ k6 run -e BASE_URL=https://<limiter> -e API_KEY=<CHECK key> -e RULE_ID=<rule> -e
 | Apps get **409 `rule_disabled`** | The rule is switched off | Enable it, or leave it: the SDKs treat this as allow |
 | Apps get **400 `cost_exceeds_limit`** | The app asks for more units than the rule's limit (or burst) | Raise the limit, or lower `cost`: this request could never be admitted |
 | Apps get **403** | An admin endpoint called with a CHECK key | Use an ADMIN key |
-| **Decisions have `degraded: true`** | Redis is unreachable or slow, or the node is overloaded | Check the Redis pill / circuit alert; see the next rows |
+| **Decisions have `degraded: true`** | Redis is unreachable or slow, or the node is overloaded | Check the Redis status / circuit alert; see the next rows |
 | **Redis down** | Container or network | Restore Redis. The system recovers by itself within about 5 s. Meanwhile fail-open rules are limited locally, fail-closed rules block |
 | **Circuit stays open** after Redis is back | Redis is back but slow, or still failing under load | Check Redis latency (`redis-cli --latency`), memory (`INFO memory`) and `throttlekit_redis_seconds` p99 |
 | Many `bulkhead_full` errors, circuit closed | **This node is overloaded** (not a Redis fault) | Add limiter nodes, or check for a traffic spike in the Live view |
 | **High latency**, no errors | Redis far away, CPU starved, GC | Check network latency to Redis, node CPU; Grafana *Decision latency* |
 | Dashboard: "Could not load rules" | Wrong `TK_ADMIN_KEY`, or the limiter is down | `curl <limiter>:8081/actuator/health/readiness`; check the key's scope is ADMIN |
-| Dashboard Live view empty, pills green | No traffic, or the aggregator lags | `throttlekit_aggregator_lag_entries`; restart the aggregator (it resumes where it stopped) |
-| Aggregator pill red | Aggregator down or can't reach Redis | Its logs; `AGGREGATOR_URL`/`AGGREGATOR_TOKEN` mismatch between dashboard and aggregator gives 401 |
+| Dashboard Live view empty, status dots green | No traffic, or the aggregator lags | `throttlekit_aggregator_lag_entries`; restart the aggregator (it resumes where it stopped) |
+| Aggregator status red | Aggregator down or can't reach Redis | Its logs; `AGGREGATOR_URL`/`AGGREGATOR_TOKEN` mismatch between dashboard and aggregator gives 401 |
 | Can't log in to the dashboard | Wrong password, or **locked out**: 5 failures per client (30 in total) per 15 minutes | Wait, or restart the dashboard (the counter is in memory) |
 | A rule change did not take effect everywhere | Pub/sub message missed | Every node also refreshes every rule in the background each 60 s; check `throttlekit_rule_cache_reloads_total` |
 | Postgres down | | Checks continue; rule/key edits fail with 503. Restore Postgres |

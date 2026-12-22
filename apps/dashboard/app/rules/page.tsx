@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Rule } from "@throttlekit/contracts";
 import { EnabledToggle } from "@/components/rules/enabled-toggle";
-import { formatWindow } from "@/lib/format";
+import { PageHeader } from "@/components/ui/page-header";
+import { ErrorNote } from "@/components/ui/status";
+import { formatAlgorithm, formatNumber, formatWindow } from "@/lib/format";
 import { requireSession } from "@/lib/session";
 import { limiterJson } from "@/lib/upstream";
 
@@ -12,31 +14,31 @@ export default async function RulesPage() {
   const { status, body: rules } = await limiterJson<Rule[]>("/v1/rules");
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Rules</h1>
-        <Link href="/rules/new" className="btn btn-primary">New rule</Link>
-      </div>
+    <>
+      <PageHeader title="Rules" actions={<Link href="/rules/new" className="btn btn-primary">New rule</Link>} />
       {rules === null ? (
-        <div className="card text-sm text-red-400">Could not load rules from the limiter (HTTP {status}).</div>
+        <ErrorNote>Could not load rules from the limiter (HTTP {status}).</ErrorNote>
       ) : rules.length === 0 ? (
-        <div className="card text-sm text-white/60">No rules yet. Create one to start limiting.</div>
+        <p className="border-t border-line py-10 text-sm text-muted">No rules yet. Create one to start limiting.</p>
       ) : (
-        <div className="card">
+        <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th>Name</th><th>Algorithm</th><th>Limit</th><th>Burst</th><th>On Redis failure</th><th>Overrides</th><th>Version</th><th>Status</th></tr>
+              <tr>
+                <th>Name</th><th>Algorithm</th><th className="num">Limit</th><th className="num">Burst</th>
+                <th>On Redis failure</th><th className="num">Overrides</th><th className="num">Version</th><th>Enabled</th>
+              </tr>
             </thead>
             <tbody>
               {rules.map((r) => (
                 <tr key={r.name}>
-                  <td><Link href={`/rules/${encodeURIComponent(r.name)}`} className="text-[#39ff14] hover:underline">{r.name}</Link></td>
-                  <td className="font-mono text-xs">{r.algorithm}</td>
-                  <td>{r.limitCount} / {formatWindow(r.windowSeconds)}</td>
-                  <td>{r.burst ?? "–"}</td>
-                  <td><span className={`pill ${r.failureMode === "FAIL_OPEN" ? "pill-warn" : "pill-bad"}`}>{r.failureMode}</span></td>
-                  <td>{r.overrides?.length ?? 0}</td>
-                  <td>v{r.version}</td>
+                  <td className="whitespace-nowrap"><Link href={`/rules/${encodeURIComponent(r.name)}`} className="link">{r.name}</Link></td>
+                  <td className="whitespace-nowrap">{formatAlgorithm(r.algorithm)}</td>
+                  <td className="num whitespace-nowrap">{formatNumber(r.limitCount)} / {formatWindow(r.windowSeconds)}</td>
+                  <td className="num">{r.burst ?? "–"}</td>
+                  <td className="whitespace-nowrap">{r.failureMode === "FAIL_OPEN" ? "Fail-open" : "Fail-closed"}</td>
+                  <td className="num">{r.overrides?.length ?? 0}</td>
+                  <td className="num">v{r.version}</td>
                   <td><EnabledToggle name={r.name} enabled={r.enabled !== false} /></td>
                 </tr>
               ))}
@@ -44,6 +46,6 @@ export default async function RulesPage() {
           </table>
         </div>
       )}
-    </div>
+    </>
   );
 }

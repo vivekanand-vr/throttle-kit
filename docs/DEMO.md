@@ -90,7 +90,7 @@ Run through this 5 minutes before the client joins.
 | Check | How | Expect |
 |---|---|---|
 | Dashboard is up | http://localhost:3000 | Login page |
-| Sign in | password `admin` | Live traffic page with four **green** pills: Limiter, Redis, Circuit, Aggregator |
+| Sign in | password `admin` | Live traffic page with four **green** status dots: Limiter, Redis, Circuit, Aggregator |
 | Rules exist | **Rules** tab | 5 rules: `public-api`, `login`, `uploads`, `search`, `payments-webhook` |
 | Grafana is up | http://localhost:3001 → dashboard *ThrottleKit - Service health* | Panels (empty until traffic runs) |
 | Traffic works | start the load (next step) | Live chart rises within 2 seconds |
@@ -141,8 +141,8 @@ Each act has **Say** (the story), **Do** (what to click or type), **See** (what 
 ![Live traffic](screenshots/dashboard-live.png)
 
 **Say / point at:**
-- "This is every decision, per second, for the last 15 minutes. Blue is allowed, red is throttled. About 1,000 a second right now, 150 throttled."
-- "These four pills are the health of the system: the limiter, Redis, the circuit breaker, the aggregator."
+- "This is every decision, per second, for the last 15 minutes. Blue is allowed, orange is throttled. About 1,000 a second right now, 150 throttled."
+- "These four status dots are the health of the system: the limiter, Redis, the circuit breaker, the aggregator."
 - "Decision latency: half a millisecond at the median, 2 ms at the 99th percentile. That is what your apps pay to ask."
 - "And here is *who* is being throttled: these four are scrapers hammering the public API. Their share is over 80% of all throttling. This is how you find an abuser in seconds."
 
@@ -162,13 +162,13 @@ Each act has **Say** (the story), **Do** (what to click or type), **See** (what 
 
 - Point out the columns: algorithm, limit, **what happens if Redis fails**, number of overrides, version.
 - Change the limit from `120` to `60` → **Save rule**.
-- Go back to **Live**: within a second or two the red (throttled) line rises.
+- Go back to **Live**: within a second or two the orange (throttled) line rises.
 
 **Say.** "No restart. The change was saved, versioned, and announced to every server; each one refreshed its copy. The target is under one second, and it is tested with two real servers."
 
 **Do.** Re-open `public-api` and scroll to **History**.
 
-**See.** A new row: *UPDATED · bootstrap-admin · limitCount: 120 → 60*.
+**See.** A new row: *Updated · bootstrap-admin · limitCount: 120 → 60*.
 
 **Say.** "Every change is in the audit log: who, when, and exactly what changed. And if two people edit the same rule at the same time, the second save is refused instead of silently overwriting the first."
 
@@ -182,13 +182,13 @@ Each act has **Say** (the story), **Do** (what to click or type), **See** (what 
 
 ![Simulator: fixed window](screenshots/dashboard-rule-editor.png)
 
-**See.** **20 allowed**, 10 blocked: twice the limit of 10. The green bars show requests squeezed in on both sides of a window edge.
+**See.** **20 allowed**, 10 blocked: twice the limit of 10. The blue bars show requests squeezed in on both sides of a window edge.
 
 **Do.** Change the algorithm to **Sliding window** → **Run** (the numbers are still unsaved).
 
 ![Simulator: sliding window](screenshots/dashboard-simulator-sliding.png)
 
-**See.** **10 allowed**, 10 blocked: the attack is defeated. *Do not click Save*; press **Cancel**.
+**See.** **10 allowed**, 20 blocked: the attack is defeated. *Do not click Save*; press **Cancel**.
 
 **Say.** "Same traffic, same limit. The sliding window doesn't reset on the clock, so there's no edge to exploit. That's why it's our recommended default."
 
@@ -214,7 +214,7 @@ curl -s -X POST localhost:8080/v1/check -H "Authorization: Bearer $(cat deploy/d
 docker compose -f deploy/docker-compose.yml stop redis
 ```
 
-**See (within about 10 seconds on the Live tab: the health pills refresh every 10 s, the tiles every 5 s).** The **Redis** and **Circuit** pills turn red and a **Degraded** tile appears. Traffic keeps flowing for `public-api`.
+**See (within about 10 seconds on the Live tab: the health status refreshes every 10 s, the figures every 5 s).** The **Redis** and **Circuit** dots turn red and a **Degraded** figure appears. Traffic keeps flowing for `public-api`.
 
 **Do.** Ask the two rules:
 
@@ -239,7 +239,7 @@ done
 docker compose -f deploy/docker-compose.yml start redis
 ```
 
-**See.** Within about 5 seconds `degraded` disappears from the answers, and the pills go green on their next refresh (up to 10 s). No restart, no operator action.
+**See.** Within about 5 seconds `degraded` disappears from the answers, and the dots go green on their next refresh (up to 10 s). No restart, no operator action.
 
 **Say.** "That is tested automatically: the test stops a real Redis, checks both behaviours, starts it again, and checks recovery."
 
@@ -352,8 +352,8 @@ Yes. A new algorithm is one Lua script, one small Java class and a database cons
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Live chart is empty | The k6 load isn't running, or the aggregator is down | Restart k6; check the **Aggregator** pill; `docker compose … logs aggregator` |
-| A pill is red before you stopped Redis | A service is still starting | Wait 20 s; **Settings** shows which one |
+| Live chart is empty | The k6 load isn't running, or the aggregator is down | Restart k6; check the **Aggregator** status; `docker compose … logs aggregator` |
+| A status dot is red before you stopped Redis | A service is still starting | Wait 20 s; **Settings** shows which one |
 | "Could not load rules from the limiter" | Wrong admin key in `TK_ADMIN_KEY`, or the limiter is down | `curl localhost:8081/actuator/health/readiness` |
 | Can't sign in | Wrong password, or you hit the attempt limit | Password is `admin`; wait up to 15 min, or restart the dashboard container (the counter is in memory) |
 | Redis won't come back after the demo | The container name differs | `docker compose -f deploy/docker-compose.yml start redis` |

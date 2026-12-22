@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import type { AuditEntry, Rule } from "@throttlekit/contracts";
 import { RuleEditor } from "@/components/rules/rule-editor";
+import { PageHeader } from "@/components/ui/page-header";
+import { ErrorNote } from "@/components/ui/status";
 import { requireSession } from "@/lib/session";
 import { limiterJson } from "@/lib/upstream";
 
@@ -14,33 +16,35 @@ export default async function RulePage({ params }: { params: Promise<{ name: str
     limiterJson<AuditEntry[]>(`/v1/audit?ruleId=${encodeURIComponent(name)}&limit=20`),
   ]);
   if (status === 404) notFound();
-  if (!rule) return <div className="card text-sm text-red-400">Could not load the rule (HTTP {status}).</div>;
+  if (!rule) return <ErrorNote>Could not load the rule (HTTP {status}).</ErrorNote>;
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold font-mono">{rule.name}</h1>
+    <>
+      <PageHeader title={rule.name}>Version {rule.version}</PageHeader>
       <RuleEditor rule={rule} />
-      <div className="card">
-        <div className="card-title">History</div>
+      <section className="mt-14">
+        <h2 className="section-title mb-3">History</h2>
         {audit && audit.length > 0 ? (
-          <table className="table">
-            <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Change</th></tr></thead>
-            <tbody>
-              {audit.map((a) => (
-                <tr key={a.id}>
-                  <td className="whitespace-nowrap text-white/70">{new Date(a.at).toLocaleString("en-GB")}</td>
-                  <td>{a.actor}</td>
-                  <td><span className="pill pill-warn">{a.action}</span></td>
-                  <td className="font-mono text-xs text-white/70">{describe(a)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Change</th></tr></thead>
+              <tbody>
+                {audit.map((a) => (
+                  <tr key={a.id}>
+                    <td className="whitespace-nowrap text-muted">{new Date(a.at).toLocaleString("en-GB")}</td>
+                    <td className="whitespace-nowrap">{a.actor}</td>
+                    <td>{a.action.charAt(0) + a.action.slice(1).toLowerCase()}</td>
+                    <td className="font-mono text-[13px]">{describe(a)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <p className="text-sm text-white/50">No history.</p>
+          <p className="text-sm text-muted">{audit ? "No history." : "Could not load the history."}</p>
         )}
-      </div>
-    </div>
+      </section>
+    </>
   );
 }
 

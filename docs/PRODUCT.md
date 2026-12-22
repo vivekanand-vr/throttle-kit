@@ -334,7 +334,7 @@ The complete, annotated tree (every folder, and the files that matter) lives in 
 | `packages/` | Libraries: `contracts` (OpenAPI + generated types), `sdk-node`, `spring-boot-starter`, shared `tsconfig` and `eslint-config` |
 | `examples/` | One small app per SDK (`express-demo`, `spring-demo`), so each SDK's "done" condition is tested for real |
 | `deploy/` | Docker Compose (infra and apps), Prometheus, Grafana dashboards, Toxiproxy, k6 load tests, benchmarks, demo seed |
-| `docs/` | This documentation, design notes, diagrams (sources and PNGs), real screenshots, the CI workflow |
+| `docs/` | This documentation, design notes, diagrams (sources and PNGs), screenshots, the CI workflow |
 | `scripts/` | `mvn.mjs` (Maven launcher for Turborepo), `render-diagrams.mjs`, `algo-compare.mjs` |
 | `issues/` | Backlog process and the list of problems already fixed |
 | repository root | `pom.xml` (Maven parent), `package.json` / `pnpm-workspace.yaml` / `turbo.json` (TypeScript workspace), `.env.example`, wrapper scripts, toolchain pins (`.nvmrc`, `.java-version`) |
@@ -996,20 +996,20 @@ It applies to methods or classes. With no servlet request (a non-web caller), th
 
 ## 13. Dashboard
 
-A Next.js 16 (App Router) app for operators. Four pages behind an optional password login. Every screenshot below is real, taken from the running stack under a mixed k6 load (`deploy/demo/seed.sh` + `deploy/k6/demo-full.js`).
+A Next.js 16 (App Router) app for operators. Four pages behind an optional password login. The screenshots below show the real UI with sample data that mirrors the demo set-up (`deploy/demo/seed.sh` + `deploy/k6/demo-full.js`); they are not measurements.
 
 ### 13.1 Pages
 
 | Route | Purpose | Data source |
 |---|---|---|
 | `/login` | Password sign-in (only when `DASHBOARD_PASSWORD` is set) | Server action |
-| `/` (Live) | Live chart, decisions/s, p50/p99, health pills, top throttled clients | Aggregator SSE + `/stats/*`, `/api/health` |
+| `/` (Live) | Live chart, decisions/s, p50/p99, service health, top throttled clients | Aggregator SSE + `/stats/*`, `/api/health` |
 | `/rules` | Rules table with enable/disable and **New rule** | `GET /v1/rules` |
 | `/rules/new`, `/rules/[name]` | Rule editor + simulator + history | `/v1/rules`, `/simulate`, `/v1/audit` |
 | `/keys` | Create/revoke service keys (full key shown once) | `/v1/keys` |
 | `/settings` | Connection health and configuration summary | actuator health, aggregator health |
 
-Navigation: **Live · Rules · Keys · Settings** (and **Sign out** when login is on). When login is off, every page shows an amber banner saying anyone who can reach the page is an admin.
+Navigation: **Live · Rules · Keys · Settings** (and **Sign out** when login is on). They sit in a sidebar, or in a header on small screens. When login is off, every page shows an amber "Login is off" notice there. The theme is light or dark, following the operating system.
 
 ### 13.2 Login
 
@@ -1021,16 +1021,16 @@ A single admin password (`DASHBOARD_PASSWORD`). A wrong password waits 500 ms an
 
 ![Live traffic](screenshots/dashboard-live.png)
 
-- **Chart:** loads the last 15 minutes from `/stats/timeseries?window=900s&step=1s`, then adds one point per second from the SSE `tick` (a tick not newer than the last point is dropped). The badge says **● live** or **○ reconnecting**; the browser reconnects by itself. If the aggregator is down, `/api/stream` answers `503 aggregator stream unavailable`.
-- **Tiles:** *Allowed* and *Throttled* per second (10 s average), *Decision latency (60 s)* as p50 / p99 in ms, and a *Degraded (failure policy)* tile that appears only when `degradedPerSec > 0`. Tiles refresh every 5 s.
-- **Health pills:** *Limiter, Redis, Circuit, Aggregator*, from `/api/health` (every 10 s). A 503 from the limiter's actuator still counts as "limiter up" (it only means a component is degraded).
-- **Top throttled clients · last 15 min:** identity (truncated to 24 characters, full text on hover), rule, blocked count with a bar, and share. Filterable by rule (the filter lists the rules present in the current top list); an empty list says "Nobody has been throttled in the last 15 minutes." Data comes from per-minute heavy-hitter sketches (Space-Saving, bounded memory).
+- **Chart:** loads the last 15 minutes from `/stats/timeseries?window=900s&step=1s`, then adds one point per second from the SSE `tick` (a tick not newer than the last point is dropped). The status says **Live** or **Reconnecting**; the browser reconnects by itself. If the aggregator is down, `/api/stream` answers `503 aggregator stream unavailable`.
+- **Figures:** *Allowed* and *Throttled* per second (10 s average), *Latency p50* and *Latency p99* over 60 s in ms, and *Degraded (failure policy)*, which appears only when `degradedPerSec > 0`. They refresh every 5 s.
+- **Service health:** *Limiter, Redis, Circuit, Aggregator*, from `/api/health` (every 10 s). A 503 from the limiter's actuator still counts as "limiter up" (it only means a component is degraded).
+- **Top throttled clients · last 15 min:** identity (truncated to 24 characters, full text on hover), rule, blocked count, and share with a bar. Filterable by rule (the filter lists every rule); an empty list says "Nobody has been throttled in the last 15 minutes." Data comes from per-minute heavy-hitter sketches (Space-Saving, bounded memory).
 
 ### 13.4 Rules and the rule editor
 
 ![Rules](screenshots/dashboard-rules.png)
 
-The list shows name (a link to the editor), algorithm, limit as `count / window`, burst, **On Redis failure**, number of overrides, `vN`, and a status pill that toggles enabled/disabled in one click. Errors read "Could not load rules from the limiter (HTTP n)"; an empty list says "No rules yet".
+The list shows name (a link to the editor), algorithm, limit as `count / window`, burst, **On Redis failure**, number of overrides, `vN`, and an **Enabled** switch that takes effect in one click. Errors read "Could not load rules from the limiter (HTTP n)"; an empty list says "No rules yet".
 
 ![Rule editor and simulator](screenshots/dashboard-rule-editor.png)
 
@@ -1038,9 +1038,9 @@ The list shows name (a link to the editor), algorithm, limit as `count / window`
 
 ![The same attack against a sliding window](screenshots/dashboard-simulator-sliding.png)
 
-- **Fields:** Name (read-only when editing), Description, Algorithm (default Sliding window), Limit and window (default 100 per 60 s), Burst (only for token/leaky bucket; empty means the limit), On Redis failure (*Fail-open (limit locally)* or *Fail-closed (block)*), Enabled, and **Overrides** (`key:<identity>` or `tier:<tier>` with their own numbers; identity overrides win over tier).
+- **Fields:** Name (only when creating; it can't be changed later), Description, Algorithm (default Sliding window), Limit and window (default 100 per 60 s), Burst (only for token/leaky bucket; empty means the limit), On Redis failure (*Fail-open (limit locally)* or *Fail-closed (block)*), Enabled, and **Overrides** (`key:<identity>` or `tier:<tier>` with their own numbers; identity overrides win over tier).
 - **Saving** sends `If-Match`, so a stale edit shows the 412 message instead of overwriting; after saving, the page returns to `/rules`. **Delete** asks for confirmation ("Apps using it will get rule_not_found").
-- **Simulator:** requests (default 30) over seconds (default 10), with shapes Uniform, Burst at start, Boundary attack and Random. It previews the form's **unsaved** algorithm and numbers (`draft`; overrides are not simulated) using the real Lua scripts and synthetic time, and shows a bar chart (remaining / blocked) with **Allowed**, **Blocked** and **First block at #n**. A new rule must be saved once before it can be simulated.
+- **Simulator:** requests (default 30) over seconds (default 10), with shapes Uniform, Burst at start, Boundary attack and Random. It previews the form's **unsaved** algorithm and numbers (`draft`; overrides are not simulated) using the real Lua scripts and synthetic time, and shows a chart (a bar for what remains after each allowed request, a dot for each blocked one) with **Allowed**, **Blocked** and **First block at #n**. A new rule must be saved once before it can be simulated.
 - **History** (rule pages only): the last 20 audit entries (`/v1/audit?ruleId=<name>&limit=20`) with When, Who, Action and Change. The change column shows a diff for `UPDATED` entries (e.g. `limitCount: 100 → 120`).
 
 ### 13.5 Keys
@@ -1053,7 +1053,7 @@ Create a key with a name and a scope (**CHECK** or **ADMIN**). The secret appear
 
 ![Settings](screenshots/dashboard-settings.png)
 
-A table of: *Limiter API* (`LIMITER_URL`), *Limiter health* (the management port's `/actuator/health`), *Aggregator* (its `/health`), the **admin key** (first 12 characters, or "not set (TK_ADMIN_KEY)" with a "missing" pill), the **login mode** (password, or "off: anyone who can reach this page is admin"), and a link to Grafana (`GRAFANA_URL`).
+A table of: *Limiter API* (`LIMITER_URL`), *Limiter health* (the management port's `/actuator/health`), *Aggregator* (its `/health`), the **admin key** (first 12 characters, or "not set (TK_ADMIN_KEY)" with a "missing" status), the **login mode** (password, or "off: anyone who can reach this page is admin"), and a link to Grafana (`GRAFANA_URL`).
 
 ### 13.7 How the dashboard talks to the backend
 
@@ -1550,7 +1550,7 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 
 **Done when:** the dashboard matches §13 and updates live while k6 is running.
 
-**Result:** ✅ Full stack (limiter jar, aggregator, production dashboard build, Redis and Postgres) under a mixed k6 load (`deploy/k6/demo-mixed.js`): the Live view updated every second over SSE, showing ~1,500 allowed/s and up to ~550 throttled/s, with the three bots at the top of "top throttled" (screenshot in §13.2). In the editor, the simulator showed the boundary attack letting 20 through on a fixed window and 10 on a sliding window. Tests: 113 in `limiter-service`, 17 in the aggregator (including real-Redis consumer tests).
+**Result:** ✅ Full stack (limiter jar, aggregator, production dashboard build, Redis and Postgres) under a mixed k6 load (`deploy/k6/demo-mixed.js`): the Live view updated every second over SSE, showing ~1,500 allowed/s and up to ~550 throttled/s, with the three bots at the top of "top throttled". In the editor, the simulator showed the boundary attack letting 20 through on a fixed window and 10 on a sliding window. Tests: 113 in `limiter-service`, 17 in the aggregator (including real-Redis consumer tests).
 
 ### Phase 8 — Performance and hardening (weeks 4–5)
 
@@ -1559,7 +1559,7 @@ Each phase ends with a **"Done when"** check. Don't move on until it passes.
 - [ ] Experiment: SDK local token reservation (take 10 at once, spend locally) and measure the accuracy-vs-latency trade-off: `deploy/bench/reservation.mjs` is written, **not yet run**
 - [x] Security review against §15: tokens on the aggregator and the management port, dashboard login throttle, 64 KiB body limit, `cost_exceeds_limit`, security headers, Compose ports on `127.0.0.1`, revocation after commit, and live checks that CHECK keys get 403 on every admin endpoint
 - [x] Write `docs/notes/design.md`, `docs/notes/benchmarks.md`, `docs/ALGORITHMS.md`, `docs/DEMO.md`, `docs/HANDOVER.md` and the circuit breaker and Spring Boot 4 decisions
-- [x] README with architecture diagram, annotated repository layout, quick start and real screenshots (a demo GIF was not made; [DEMO.md](DEMO.md) is the demo script)
+- [x] README with architecture diagram, annotated repository layout, quick start and screenshots (a demo GIF was not made; [DEMO.md](DEMO.md) is the demo script)
 
 **What Phase 8 found and fixed** (each with a test or a measurement; see [design.md](notes/design.md) ):
 
